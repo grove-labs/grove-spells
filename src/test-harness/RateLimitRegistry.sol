@@ -39,7 +39,7 @@ abstract contract RateLimitRegistry is CommonRateLimitTests {
     }
 
     function _almIntegrationsEthereum() internal pure returns (RateLimitIntegration[] memory ints) {
-        ints = new RateLimitIntegration[](47);
+        ints = new RateLimitIntegration[](49);
 
         ints[0] = RateLimitIntegration({
             label       : "Core",
@@ -601,6 +601,30 @@ abstract contract RateLimitRegistry is CommonRateLimitTests {
             entryId     : _limitKey("LIMIT_4626_DEPOSIT", Ethereum.GROVE_X_STEAKHOUSE_PYUSD_V2_MORPHO_VAULT),
             entryId2    : bytes32(0),
             exitId      : _limitKey("LIMIT_4626_WITHDRAW", Ethereum.GROVE_X_STEAKHOUSE_PYUSD_V2_MORPHO_VAULT),
+            exitId2     : bytes32(0),
+            extraData   : ""
+        });
+
+        ints[47] = RateLimitIntegration({
+            label       : "Transfer-USDC-AGORA_AUSD_MINT_V2",
+            category    : Category.TRANSFER_ASSET,
+            integration : Ethereum.AGORA_AUSD_MINT_V2,
+            asset       : Ethereum.USDC,
+            entryId     : _limitKey("LIMIT_ASSET_TRANSFER", Ethereum.USDC, Ethereum.AGORA_AUSD_MINT_V2),
+            entryId2    : bytes32(0),
+            exitId      : bytes32(0),
+            exitId2     : bytes32(0),
+            extraData   : ""
+        });
+
+        ints[48] = RateLimitIntegration({
+            label       : "Transfer-AUSD-AGORA_AUSD_REDEEM_V2",
+            category    : Category.TRANSFER_ASSET,
+            integration : Ethereum.AGORA_AUSD_REDEEM_V2,
+            asset       : Ethereum.AUSD,
+            entryId     : _limitKey("LIMIT_ASSET_TRANSFER", Ethereum.AUSD, Ethereum.AGORA_AUSD_REDEEM_V2),
+            entryId2    : bytes32(0),
+            exitId      : bytes32(0),
             exitId2     : bytes32(0),
             extraData   : ""
         });
