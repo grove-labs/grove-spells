@@ -13,8 +13,7 @@ import { ChainId, ChainIdUtils } from "src/libraries/helpers/ChainId.sol";
 import { CommonALMTestBase } from "./CommonALMTestBase.sol";
 import { CommonPauTestBase } from "./CommonPauTestBase.sol";
 
-/// @dev The kind of integration a rate limit key belongs to. Nothing dispatches on this
-/// yet; it is what the per-category end-to-end runners will switch over once they land.
+/// @dev The kind of integration a rate limit key belongs to; the E2E runners dispatch on it.
 enum Category {
     AAVE,
     BASIN,
