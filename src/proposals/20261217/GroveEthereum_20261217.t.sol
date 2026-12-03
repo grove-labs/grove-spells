@@ -10,15 +10,12 @@ import { RateLimitHelpers }  from "lib/grove-alm-controller/src/RateLimitHelpers
 
 import { makeAddressKey, makeAddressAddressKey } from "diamond-pau/libraries/RateLimitHelpers.sol";
 
-import { ChainIdUtils } from "src/libraries/helpers/ChainId.sol";
+import { ChainIdUtils }               from "src/libraries/helpers/ChainId.sol";
+import { GroveLiquidityLayerHelpers } from "src/libraries/helpers/GroveLiquidityLayerHelpers.sol";
 
 import { GroveTestBase } from "src/test-harness/GroveTestBase.sol";
 
 contract GroveEthereum_20261217_Test is GroveTestBase {
-
-    bytes32 internal constant PAU_LIMIT_UNISWAP_V3_DEPOSIT  = keccak256("LIMIT_UNISWAP_V3_DEPOSIT");
-    bytes32 internal constant PAU_LIMIT_UNISWAP_V3_SWAP     = keccak256("LIMIT_UNISWAP_V3_SWAP");
-    bytes32 internal constant PAU_LIMIT_UNISWAP_V3_WITHDRAW = keccak256("LIMIT_UNISWAP_V3_WITHDRAW");
 
     constructor() {
         id = "20261217";
@@ -118,20 +115,20 @@ contract GroveEthereum_20261217_Test is GroveTestBase {
 
         for (uint256 i; i < tokens.length; ++i) {
             _assertPauRateLimit(
-                makeAddressAddressKey(PAU_LIMIT_UNISWAP_V3_SWAP, tokens[i], pool),
+                makeAddressAddressKey(GroveLiquidityLayerHelpers.LIMIT_UNISWAP_V3_SWAP, tokens[i], pool),
                 5_000_000e6,
                 25_000_000e6 / uint256(1 days)
             );
             _assertPauRateLimit(
-                makeAddressAddressKey(PAU_LIMIT_UNISWAP_V3_DEPOSIT, tokens[i], pool),
+                makeAddressAddressKey(GroveLiquidityLayerHelpers.LIMIT_UNISWAP_V3_DEPOSIT, tokens[i], pool),
                 25_000_000e6,
                 25_000_000e6 / uint256(1 days)
             );
-            _assertPauUnlimitedRateLimit(makeAddressAddressKey(PAU_LIMIT_UNISWAP_V3_WITHDRAW, tokens[i], pool));
+            _assertPauUnlimitedRateLimit(makeAddressAddressKey(GroveLiquidityLayerHelpers.LIMIT_UNISWAP_V3_WITHDRAW, tokens[i], pool));
         }
 
-        _assertPauRateLimit(makeAddressKey(PAU_LIMIT_UNISWAP_V3_DEPOSIT, pool), 25_000_000e18, 25_000_000e18 / uint256(1 days));
-        _assertPauUnlimitedRateLimit(makeAddressKey(PAU_LIMIT_UNISWAP_V3_WITHDRAW, pool));
+        _assertPauRateLimit(makeAddressKey(GroveLiquidityLayerHelpers.LIMIT_UNISWAP_V3_DEPOSIT, pool), 25_000_000e18, 25_000_000e18 / uint256(1 days));
+        _assertPauUnlimitedRateLimit(makeAddressKey(GroveLiquidityLayerHelpers.LIMIT_UNISWAP_V3_WITHDRAW, pool));
     }
 
 }
