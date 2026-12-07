@@ -13,7 +13,8 @@ import { makeAddressKey, makeAddressAddressKey } from "diamond-pau/libraries/Rat
 import { ChainIdUtils }               from "src/libraries/helpers/ChainId.sol";
 import { GroveLiquidityLayerHelpers } from "src/libraries/helpers/GroveLiquidityLayerHelpers.sol";
 
-import { GroveTestBase } from "src/test-harness/GroveTestBase.sol";
+import { IRateLimitsLike } from "src/test-harness/CommonTestBase.sol";
+import { GroveTestBase }   from "src/test-harness/GroveTestBase.sol";
 
 contract GroveEthereum_20261217_Test is GroveTestBase {
 
@@ -84,11 +85,22 @@ contract GroveEthereum_20261217_Test is GroveTestBase {
     }
 
     function test_ETHEREUM_pauUniswapV3AusdUsdcRateLimitsUnchanged() public onChain(ChainIdUtils.Ethereum()) {
-        _assertPauUniswapV3AusdUsdcRateLimits();
+        IRateLimitsLike pauRateLimits = IRateLimitsLike(Ethereum.PAU_RATE_LIMITS);
+
+        bytes32 usdcSwapKey = makeAddressAddressKey(GroveLiquidityLayerHelpers.LIMIT_UNISWAP_V3_SWAP, Ethereum.USDC, Ethereum.UNISWAP_V3_AUSD_USDC);
+        bytes32 ausdSwapKey = makeAddressAddressKey(GroveLiquidityLayerHelpers.LIMIT_UNISWAP_V3_SWAP, Ethereum.AUSD, Ethereum.UNISWAP_V3_AUSD_USDC);
+
+        bytes memory usdcSwapBefore = abi.encode(pauRateLimits.getRateLimitData(usdcSwapKey));
+        bytes memory ausdSwapBefore = abi.encode(pauRateLimits.getRateLimitData(ausdSwapKey));
+
+        _assertPauUniswapV3AusdUsdcLpRateLimits();
 
         executeAllPayloadsAndBridges();
 
-        _assertPauUniswapV3AusdUsdcRateLimits();
+        assertEq(abi.encode(pauRateLimits.getRateLimitData(usdcSwapKey)), usdcSwapBefore, "pau-usdc-swap-rate-limit-changed");
+        assertEq(abi.encode(pauRateLimits.getRateLimitData(ausdSwapKey)), ausdSwapBefore, "pau-ausd-swap-rate-limit-changed");
+
+        _assertPauUniswapV3AusdUsdcLpRateLimits();
     }
 
     function _assertUniswapV3AusdUsdcLpRateLimits() internal view {
@@ -108,17 +120,12 @@ contract GroveEthereum_20261217_Test is GroveTestBase {
         }
     }
 
-    function _assertPauUniswapV3AusdUsdcRateLimits() internal view {
+    function _assertPauUniswapV3AusdUsdcLpRateLimits() internal view {
         address pool = Ethereum.UNISWAP_V3_AUSD_USDC;
 
         address[2] memory tokens = [Ethereum.USDC, Ethereum.AUSD];
 
         for (uint256 i; i < tokens.length; ++i) {
-            _assertPauRateLimit(
-                makeAddressAddressKey(GroveLiquidityLayerHelpers.LIMIT_UNISWAP_V3_SWAP, tokens[i], pool),
-                5_000_000e6,
-                25_000_000e6 / uint256(1 days)
-            );
             _assertPauRateLimit(
                 makeAddressAddressKey(GroveLiquidityLayerHelpers.LIMIT_UNISWAP_V3_DEPOSIT, tokens[i], pool),
                 25_000_000e6,
