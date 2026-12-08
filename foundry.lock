@@ -21,7 +21,7 @@
     "rev": "947e71cd5dbaaf9c5b3840dd1b23e8e99d9a564d"
   },
   "lib/spark-address-registry": {
-    "rev": "a26016637516fd4475cd846800835e30cc1027a2"
+    "rev": "28a6ef4eccb404313ae2b111f8ef04f4e2018183"
   },
   "lib/xchain-helpers": {
     "rev": "53f6ced11ae4828e7bd55ba7a6a713c97f2b19c4"
