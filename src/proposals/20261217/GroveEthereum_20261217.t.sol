@@ -18,14 +18,16 @@ import { GroveTestBase }   from "src/test-harness/GroveTestBase.sol";
 
 contract GroveEthereum_20261217_Test is GroveTestBase {
 
+    address internal constant PAYLOAD_ETHEREUM = 0x8Ed8e56E73B456728FAD04D8DeC67cB83A1C0102;
+
     constructor() {
         id = "20261217";
     }
 
     function setUp() public {
-        setupDomains("2026-12-03T14:26:15Z");
+        setupDomains("2026-12-09T18:02:00Z");
 
-        deployPayloads();
+        chainData[ChainIdUtils.Ethereum()].payload = PAYLOAD_ETHEREUM;
     }
 
     function test_ETHEREUM_transferDecemberGrantToGroveFoundation() public onChain(ChainIdUtils.Ethereum()) {
