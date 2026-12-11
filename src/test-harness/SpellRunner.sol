@@ -58,9 +58,18 @@ abstract contract SpellRunner is Test {
         address destinationOft;
     }
 
+    struct CapturedLog {
+        address   emitter;
+        bytes32[] topics;
+        bytes     data;
+    }
+
     mapping(ChainId => DomainData)   internal chainData;
     mapping(ChainId => LZOftPair[])  internal lzOftPairs;
     mapping(ChainId => uint256)      internal foreignActionsSetCountBefore;
+    mapping(ChainId => CapturedLog[]) internal executionLogs;
+
+    uint256 private captureCursor;
 
     ChainId[] internal allChains;
     string internal    id;
@@ -621,18 +630,22 @@ abstract contract SpellRunner is Test {
                 // execution (lastUpdated = executionTime) in the future of a delayed executor's
                 // fork, underflowing getCurrentRateLimit(); no-op for zero-delay executors.
                 vm.warp(executor.getActionsSetById(actionsSetId).executionTime);
+                _startCapture();
                 executor.execute(actionsSetId);
+                _endCapture(chainId);
                 chainData[chainId].spellExecuted = true;
             } else {
                 // We will simulate execution until the real spell is deployed in the mainnet spell
                 address payload = chainData[chainId].payload;
                 if (payload != address(0)) {
                     chainData[chainId].domain.selectFork();
+                    _startCapture();
                     vm.prank(address(executor));
                     executor.executeDelegateCall(
                         payload,
                         abi.encodeWithSignature('execute()')
                     );
+                    _endCapture(chainId);
                     chainData[chainId].spellExecuted = true;
                     console.log("simulating execution payload for network: ", chainId.toDomainString());
                 }
@@ -661,6 +674,8 @@ abstract contract SpellRunner is Test {
         bytes   memory code  = payloadAddress.code;
         bytes32 bytecodeHash = keccak256(code);
 
+        _startCapture();
+
         vm.prank(Ethereum.PAUSE_PROXY);
         IStarGuardLike(Ethereum.GROVE_STAR_GUARD).plot({
             addr_ : payloadAddress,
@@ -669,8 +684,36 @@ abstract contract SpellRunner is Test {
 
         address returnedPayloadAddress = IStarGuardLike(Ethereum.GROVE_STAR_GUARD).exec();
 
+        _endCapture(ChainIdUtils.Ethereum());
+
         require(payloadAddress == returnedPayloadAddress, "FAILED TO EXECUTE PAYLOAD");
         chainData[ChainIdUtils.Ethereum()].spellExecuted = true;
+    }
+
+    function _startCapture() internal {
+        vm.pauseGasMetering();
+
+        captureCursor = RecordedLogs.getLogs().length;
+
+        vm.resumeGasMetering();
+    }
+
+    function _endCapture(ChainId chainId) internal {
+        vm.pauseGasMetering();
+
+        Vm.Log[] memory logs = RecordedLogs.getLogs();
+
+        for (uint256 i = captureCursor; i < logs.length; ++i) {
+            CapturedLog storage captured = executionLogs[chainId].push();
+
+            captured.emitter = logs[i].emitter;
+            captured.topics  = logs[i].topics;
+            captured.data    = logs[i].data;
+        }
+
+        captureCursor = logs.length;
+
+        vm.resumeGasMetering();
     }
 
     function _clearLogs() internal {
