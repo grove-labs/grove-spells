@@ -4,7 +4,12 @@ pragma solidity ^0.8.0;
 import { Test }   from "forge-std/Test.sol";
 import { VmSafe } from "forge-std/Vm.sol";
 
-import { RateLimitTestHelpers } from "./CommonRateLimitTests.sol";
+import {
+    Category,
+    RateLimitIntegration,
+    RateLimitRegistryDelta,
+    RateLimitTestHelpers
+} from "./CommonRateLimitTests.sol";
 
 contract RateLimitTestHelpersTest is Test {
 
@@ -31,6 +36,113 @@ contract RateLimitTestHelpersTest is Test {
             RateLimitTestHelpers.checkValue(10_000_000_001e18, 0, 1e18),
             "max-amount-over-10b"
         );
+    }
+
+    function test_applyDeltaRemovesOneKeyOfEntry() public pure {
+        RateLimitIntegration[] memory base = _base();
+
+        RateLimitRegistryDelta memory delta;
+        delta.removedKeys = new bytes32[](1);
+        delta.removedKeys[0] = keccak256("A-entry");
+
+        RateLimitIntegration[] memory result = RateLimitTestHelpers.applyDelta(base, delta);
+
+        assertEq(result.length, 2);
+        assertEq(result[0].label, "A");
+        assertEq(result[0].entryId, bytes32(0));
+        assertEq(result[0].exitId, keccak256("A-exit"));
+        assertEq(result[1].label, "B");
+    }
+
+    function test_applyDeltaDropsEntryWithNoKeysLeft() public pure {
+        RateLimitIntegration[] memory base = _base();
+
+        RateLimitRegistryDelta memory delta;
+        delta.removedKeys = new bytes32[](1);
+        delta.removedKeys[0] = keccak256("B-entry");
+
+        RateLimitIntegration[] memory result = RateLimitTestHelpers.applyDelta(base, delta);
+
+        assertEq(result.length, 1);
+        assertEq(result[0].label, "A");
+    }
+
+    function test_applyDeltaAppendsAddedEntries() public pure {
+        RateLimitIntegration[] memory base = _base();
+
+        RateLimitRegistryDelta memory delta;
+        delta.added = new RateLimitIntegration[](1);
+        delta.added[0] = _integration("C", keccak256("C-entry"), bytes32(0));
+
+        RateLimitIntegration[] memory result = RateLimitTestHelpers.applyDelta(base, delta);
+
+        assertEq(result.length, 3);
+        assertEq(result[2].label, "C");
+        assertEq(result[2].entryId, keccak256("C-entry"));
+    }
+
+    function test_applyDeltaLeavesBaseUnchanged() public pure {
+        RateLimitIntegration[] memory base = _base();
+
+        RateLimitRegistryDelta memory delta;
+        delta.removedKeys = new bytes32[](2);
+        delta.removedKeys[0] = keccak256("A-entry");
+        delta.removedKeys[1] = keccak256("B-entry");
+
+        RateLimitTestHelpers.applyDelta(base, delta);
+
+        assertEq(base.length, 2);
+        assertEq(base[0].entryId, keccak256("A-entry"));
+        assertEq(base[0].exitId,  keccak256("A-exit"));
+        assertEq(base[1].entryId, keccak256("B-entry"));
+    }
+
+    function test_applyDeltaRevertsOnRemovingUnregisteredKey() public {
+        RateLimitRegistryDelta memory delta;
+        delta.removedKeys = new bytes32[](1);
+        delta.removedKeys[0] = keccak256("X");
+
+        vm.expectRevert(bytes(string.concat(
+            "CommonRateLimitTests/delta-removes-unregistered-key ", vm.toString(keccak256("X"))
+        )));
+        this.applyDelta(_base(), delta);
+    }
+
+    function test_applyDeltaRevertsOnAddingRegisteredKey() public {
+        RateLimitRegistryDelta memory delta;
+        delta.added = new RateLimitIntegration[](1);
+        delta.added[0] = _integration("C", keccak256("C-entry"), keccak256("A-exit"));
+
+        vm.expectRevert(bytes("CommonRateLimitTests/delta-adds-registered-key C"));
+        this.applyDelta(_base(), delta);
+    }
+
+    function applyDelta(RateLimitIntegration[] memory base, RateLimitRegistryDelta memory delta)
+        external pure returns (RateLimitIntegration[] memory)
+    {
+        return RateLimitTestHelpers.applyDelta(base, delta);
+    }
+
+    function _base() private pure returns (RateLimitIntegration[] memory base) {
+        base = new RateLimitIntegration[](2);
+        base[0] = _integration("A", keccak256("A-entry"), keccak256("A-exit"));
+        base[1] = _integration("B", keccak256("B-entry"), bytes32(0));
+    }
+
+    function _integration(string memory label, bytes32 entryId, bytes32 exitId)
+        private pure returns (RateLimitIntegration memory)
+    {
+        return RateLimitIntegration({
+            label       : label,
+            category    : Category.ERC4626,
+            integration : address(0),
+            asset       : address(0),
+            entryId     : entryId,
+            entryId2    : bytes32(0),
+            exitId      : exitId,
+            exitId2     : bytes32(0),
+            extraData   : ""
+        });
     }
 
     function _rateLimitLog(bytes32 key, uint256 maxAmount)

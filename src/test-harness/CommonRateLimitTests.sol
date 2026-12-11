@@ -45,7 +45,20 @@ struct RateLimitIntegration {
     bytes    extraData;
 }
 
+struct RateLimitRegistryDelta {
+    RateLimitIntegration[] added;
+    bytes32[]              removedKeys;
+}
+
 library RateLimitTestHelpers {
+
+    VmSafe private constant VM = VmSafe(address(uint160(uint256(keccak256("hevm cheat code")))));
+
+    function applyEvent(bytes32[] memory keys, bytes32 key, uint256 maxAmount)
+        internal pure returns (bytes32[] memory)
+    {
+        return maxAmount == 0 ? removeKey(keys, key) : _appendKey(keys, key);
+    }
 
     function replay(VmSafe.EthGetLogs[] memory logs)
         internal pure returns (bytes32[] memory keys)
@@ -57,10 +70,73 @@ library RateLimitTestHelpers {
 
             ( uint256 maxAmount,,, ) = abi.decode(logs[i].data, (uint256, uint256, uint256, uint256));
 
-            keys = maxAmount == 0
-                ? removeKey(keys, logs[i].topics[1])
-                : _appendKey(keys, logs[i].topics[1]);
+            keys = applyEvent(keys, logs[i].topics[1], maxAmount);
         }
+    }
+
+    function applyDelta(RateLimitIntegration[] memory base, RateLimitRegistryDelta memory delta)
+        internal pure returns (RateLimitIntegration[] memory result)
+    {
+        for (uint256 i; i < delta.removedKeys.length; ++i) {
+            require(
+                registers(base, delta.removedKeys[i]),
+                string(abi.encodePacked(
+                    "CommonRateLimitTests/delta-removes-unregistered-key ", VM.toString(delta.removedKeys[i])
+                ))
+            );
+        }
+
+        for (uint256 i; i < delta.added.length; ++i) {
+            require(
+                !registers(base, delta.added[i].entryId) && !registers(base, delta.added[i].entryId2) &&
+                !registers(base, delta.added[i].exitId)  && !registers(base, delta.added[i].exitId2),
+                string(abi.encodePacked("CommonRateLimitTests/delta-adds-registered-key ", delta.added[i].label))
+            );
+        }
+
+        result = new RateLimitIntegration[](base.length + delta.added.length);
+
+        uint256 count;
+
+        for (uint256 i; i < base.length; ++i) {
+            RateLimitIntegration memory entry = RateLimitIntegration({
+                label       : base[i].label,
+                category    : base[i].category,
+                integration : base[i].integration,
+                asset       : base[i].asset,
+                entryId     : _dropRemoved(base[i].entryId,  delta.removedKeys),
+                entryId2    : _dropRemoved(base[i].entryId2, delta.removedKeys),
+                exitId      : _dropRemoved(base[i].exitId,   delta.removedKeys),
+                exitId2     : _dropRemoved(base[i].exitId2,  delta.removedKeys),
+                extraData   : base[i].extraData
+            });
+
+            if (
+                entry.entryId == bytes32(0) && entry.entryId2 == bytes32(0) &&
+                entry.exitId  == bytes32(0) && entry.exitId2  == bytes32(0)
+            ) continue;
+
+            result[count++] = entry;
+        }
+
+        for (uint256 i; i < delta.added.length; ++i) {
+            result[count++] = delta.added[i];
+        }
+
+        assembly ("memory-safe") { mstore(result, count) }
+    }
+
+    function registers(RateLimitIntegration[] memory integrations, bytes32 key) internal pure returns (bool) {
+        if (key == bytes32(0)) return false;
+
+        for (uint256 i; i < integrations.length; ++i) {
+            if (
+                integrations[i].entryId == key || integrations[i].entryId2 == key ||
+                integrations[i].exitId  == key || integrations[i].exitId2  == key
+            ) return true;
+        }
+
+        return false;
     }
 
     function containsKey(bytes32[] memory keys, bytes32 key) internal pure returns (bool) {
@@ -108,6 +184,10 @@ library RateLimitTestHelpers {
         return "";
     }
 
+    function _dropRemoved(bytes32 key, bytes32[] memory removedKeys) private pure returns (bytes32) {
+        return containsKey(removedKeys, key) ? bytes32(0) : key;
+    }
+
     function _appendKey(bytes32[] memory keys, bytes32 key)
         private pure returns (bytes32[] memory)
     {
@@ -140,46 +220,86 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
     function _almIntegrations() internal view virtual returns (RateLimitIntegration[] memory);
     function _pauIntegrations() internal view virtual returns (RateLimitIntegration[] memory);
 
+    function _almRateLimitDelta() internal view virtual returns (RateLimitRegistryDelta memory delta) {}
+    function _pauRateLimitDelta() internal view virtual returns (RateLimitRegistryDelta memory delta) {}
+
     function test_ETHEREUM_AlmRateLimitsRegistered() public onChain(ChainIdUtils.Ethereum()) {
-        _testRateLimits(address(_getGroveLiquidityLayerContext(ChainIdUtils.Ethereum()).rateLimits), _almIntegrations());
+        _testRateLimitsPrePost(address(_getGroveLiquidityLayerContext(ChainIdUtils.Ethereum()).rateLimits), false);
     }
 
     function test_ETHEREUM_PauRateLimitsRegistered() public onChain(ChainIdUtils.Ethereum()) {
-        _testRateLimits(address(_getPauContext(ChainIdUtils.Ethereum()).rateLimits), _pauIntegrations());
+        _testRateLimitsPrePost(address(_getPauContext(ChainIdUtils.Ethereum()).rateLimits), true);
     }
 
     function test_AVALANCHE_RateLimitsRegistered() public onChain(ChainIdUtils.Avalanche()) {
-        _testRateLimits(address(_getGroveLiquidityLayerContext(ChainIdUtils.Avalanche()).rateLimits), _almIntegrations());
+        _testRateLimitsPrePost(address(_getGroveLiquidityLayerContext(ChainIdUtils.Avalanche()).rateLimits), false);
     }
 
     function test_BASE_RateLimitsRegistered() public onChain(ChainIdUtils.Base()) {
-        _testRateLimits(address(_getGroveLiquidityLayerContext(ChainIdUtils.Base()).rateLimits), _almIntegrations());
+        _testRateLimitsPrePost(address(_getGroveLiquidityLayerContext(ChainIdUtils.Base()).rateLimits), false);
     }
 
     function test_PLUME_RateLimitsRegistered() public onChain(ChainIdUtils.Plume()) {
-        _testRateLimits(address(_getGroveLiquidityLayerContext(ChainIdUtils.Plume()).rateLimits), _almIntegrations());
+        _testRateLimitsPrePost(address(_getGroveLiquidityLayerContext(ChainIdUtils.Plume()).rateLimits), false);
     }
 
     function test_ROBINHOOD_RateLimitsRegistered() public onChain(ChainIdUtils.Robinhood()) {
-        _testRateLimits(address(_getGroveLiquidityLayerContext(ChainIdUtils.Robinhood()).rateLimits), _almIntegrations());
+        _testRateLimitsPrePost(address(_getGroveLiquidityLayerContext(ChainIdUtils.Robinhood()).rateLimits), false);
     }
 
-    /// @dev Asserts every rate limit live on 'rateLimits' is registered, and that each
-    /// registered limit holds a plausible value.
-    function _testRateLimits(address rateLimits, RateLimitIntegration[] memory integrations) internal {
+    function _testRateLimitsPrePost(address rateLimits, bool pau) internal {
+        ChainId chain = ChainIdUtils.fromUint(block.chainid);
+
+        RateLimitIntegration[] memory base = pau ? _pauIntegrations() : _almIntegrations();
+
+        VmSafe.EthGetLogs[] memory onChainLogs = _fetchRateLimitLogs(rateLimits);
+
+        _testRateLimits("pre-execution", rateLimits, base, _liveRateLimitKeys(onChainLogs, chain, rateLimits));
+
+        executeAllPayloadsAndBridges();
+
+        RateLimitIntegration[] memory expected = RateLimitTestHelpers.applyDelta(
+            base,
+            pau ? _pauRateLimitDelta() : _almRateLimitDelta()
+        );
+
+        _testRateLimits("post-execution", rateLimits, expected, _liveRateLimitKeys(onChainLogs, chain, rateLimits));
+    }
+
+    /// @dev The last event per key wins, and a zero maxAmount offboards the key.
+    function _liveRateLimitKeys(VmSafe.EthGetLogs[] memory onChainLogs, ChainId chain, address rateLimits)
+        internal view returns (bytes32[] memory keys)
+    {
+        keys = RateLimitTestHelpers.replay(onChainLogs);
+
+        CapturedLog[] storage captured = executionLogs[chain];
+
+        for (uint256 i; i < captured.length; ++i) {
+            if (captured[i].emitter != rateLimits)            continue;
+            if (captured[i].topics.length < 2)                continue;
+            if (captured[i].topics[0] != RATE_LIMIT_DATA_SET) continue;
+
+            ( uint256 maxAmount,,, ) = abi.decode(captured[i].data, (uint256, uint256, uint256, uint256));
+
+            keys = RateLimitTestHelpers.applyEvent(keys, captured[i].topics[1], maxAmount);
+        }
+    }
+
+    /// @dev Asserts the registry and the live set match, then that each registered limit
+    /// holds a plausible value.
+    function _testRateLimits(
+        string                 memory phase,
+        address                       rateLimits,
+        RateLimitIntegration[] memory integrations,
+        bytes32[]              memory live
+    ) internal {
+        console.log("Rate limit coverage:", phase);
+
+        _checkRateLimitCoverage(integrations, live);
+
         for (uint256 i; i < integrations.length; ++i) {
             _checkRateLimitValues(rateLimits, integrations[i]);
         }
-
-        _checkRateLimitCoverage(integrations, _discoverRateLimitKeys(rateLimits));
-    }
-
-    /// @dev Replays every RateLimitDataSet event emitted by 'rateLimits' up to the forked
-    /// block and returns the keys that are currently onboarded. A non-zero maxAmount
-    /// onboards a key, a zero maxAmount offboards it, so the final state of the replay is
-    /// the live set.
-    function _discoverRateLimitKeys(address rateLimits) internal returns (bytes32[] memory keys) {
-        return RateLimitTestHelpers.replay(_fetchRateLimitLogs(rateLimits));
     }
 
     /// @dev Etherscan v2 does not support every chain Grove deploys to, so chains it does
