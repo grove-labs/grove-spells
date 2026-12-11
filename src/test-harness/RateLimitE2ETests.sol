@@ -10,9 +10,9 @@ import { MainnetController } from "grove-alm-controller/src/MainnetController.so
 
 import { ChainIdUtils } from "src/libraries/helpers/ChainId.sol";
 
-import { Category, RateLimitIntegration } from "./CommonRateLimitTests.sol";
-import { GroveLiquidityLayerContext }     from "./CommonALMTestBase.sol";
-import { RateLimitRegistry }              from "./RateLimitRegistry.sol";
+import { Category, RateLimitIntegration, RateLimitTestHelpers } from "./CommonRateLimitTests.sol";
+import { GroveLiquidityLayerContext }                           from "./CommonALMTestBase.sol";
+import { RateLimitRegistry }                                    from "./RateLimitRegistry.sol";
 
 /// @dev Exercises onboarded integrations against live chain state: enter with real funds,
 /// assert the rate limit moves and the position appears, then exit. The coverage gate
@@ -31,15 +31,37 @@ abstract contract RateLimitE2ETests is RateLimitRegistry {
     uint256 internal constant ASSET_DUST = 2;
 
     function test_ETHEREUM_AlmIntegrationsOperational() public onChain(ChainIdUtils.Ethereum()) {
-        _testIntegrationsOperational(_almIntegrations());
+        _testIntegrationsOperationalPrePost();
+    }
+
+    function test_AVALANCHE_IntegrationsOperational() public onChain(ChainIdUtils.Avalanche()) {
+        _testIntegrationsOperationalPrePost();
     }
 
     function test_BASE_IntegrationsOperational() public onChain(ChainIdUtils.Base()) {
-        _testIntegrationsOperational(_almIntegrations());
+        _testIntegrationsOperationalPrePost();
+    }
+
+    function test_PLUME_IntegrationsOperational() public onChain(ChainIdUtils.Plume()) {
+        _testIntegrationsOperationalPrePost();
     }
 
     function test_ROBINHOOD_IntegrationsOperational() public onChain(ChainIdUtils.Robinhood()) {
-        _testIntegrationsOperational(_almIntegrations());
+        _testIntegrationsOperationalPrePost();
+    }
+
+    function _testIntegrationsOperationalPrePost() internal {
+        RateLimitIntegration[] memory base = _almIntegrations();
+
+        console.log("E2E:", "pre-execution");
+
+        _testIntegrationsOperational(base);
+
+        executeAllPayloadsAndBridges();
+
+        console.log("E2E:", "post-execution");
+
+        _testIntegrationsOperational(RateLimitTestHelpers.applyDelta(base, _almRateLimitDelta()));
     }
 
     /// @dev Runs every integration even if one fails, so a broken integration does not
@@ -85,6 +107,11 @@ abstract contract RateLimitE2ETests is RateLimitRegistry {
     }
 
     function _testERC4626Operational(RateLimitIntegration memory integration) private {
+        if (integration.entryId == bytes32(0)) {
+            _testERC4626ExitOnly(integration);
+            return;
+        }
+
         GroveLiquidityLayerContext memory ctx = _getGroveLiquidityLayerContext();
 
         IERC4626 vault = IERC4626(integration.integration);
@@ -158,6 +185,43 @@ abstract contract RateLimitE2ETests is RateLimitRegistry {
             vault.balanceOf(address(ctx.proxy)) + SHARE_DUST,
             startingShares,
             string(abi.encodePacked("shares lost ", integration.label))
+        );
+    }
+
+    function _testERC4626ExitOnly(RateLimitIntegration memory integration) private {
+        GroveLiquidityLayerContext memory ctx = _getGroveLiquidityLayerContext();
+
+        IERC4626 vault = IERC4626(integration.integration);
+        IERC20   asset = IERC20(integration.asset);
+
+        uint256 amount = E2E_UNITS * 10 ** asset.decimals();
+
+        deal2(address(asset), address(ctx.proxy), amount);
+
+        vm.prank(ctx.relayer);
+        vm.expectRevert("RateLimits/zero-maxAmount");
+        MainnetController(ctx.controller).depositERC4626(address(vault), amount);
+
+        uint256 exitAmount = vault.convertToAssets(vault.balanceOf(address(ctx.proxy)));
+        uint256 maxWithdraw = vault.maxWithdraw(address(ctx.proxy));
+
+        if (exitAmount > amount)      exitAmount = amount;
+        if (exitAmount > maxWithdraw) exitAmount = maxWithdraw;
+
+        if (exitAmount == 0) {
+            console.log("E2E exit-only, nothing to withdraw:", integration.label);
+            return;
+        }
+
+        uint256 assetsBefore = asset.balanceOf(address(ctx.proxy));
+
+        vm.prank(ctx.relayer);
+        MainnetController(ctx.controller).withdrawERC4626(address(vault), exitAmount);
+
+        assertEq(
+            asset.balanceOf(address(ctx.proxy)),
+            assetsBefore + exitAmount,
+            string(abi.encodePacked("assets not returned ", integration.label))
         );
     }
 
