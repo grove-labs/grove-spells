@@ -114,7 +114,7 @@ abstract contract SpellRunner is Test {
             string memory url = string(
                 abi.encodePacked(
                     urlBase,
-                    "chainId=", chainId,
+                    "chainid=", chainId,
                     "&module=block",
                     "&action=getblocknobytime",
                     "&timestamp=", timestampString,

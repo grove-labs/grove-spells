@@ -345,7 +345,7 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
         string memory url = string(
             abi.encodePacked(
                 "https://api.etherscan.io/v2/api?",
-                "chainId=", chainId,
+                "chainid=", chainId,
                 "&module=logs",
                 "&action=getLogs",
                 "&fromBlock=0",
