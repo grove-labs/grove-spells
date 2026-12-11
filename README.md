@@ -22,7 +22,8 @@ The latest spells can be found in the `src/proposals/` directory. Spells are org
    - `GroveEthereum_YYYYMMDD.t.sol` - Test file extending `GroveTestBase`
    - If your spell requires execution on foreign domains, create a separate spell contract for each domain's payload (e.g., `GroveAvalanche_YYYYMMDD.sol`, `GroveBase_YYYYMMDD.sol`). All tests, including cross-chain execution, should remain in the single mainnet test file.
 4. When creating a new spell contract, ensure it inherits from the appropriate base spell contract (such as `GrovePayloadEthereum` or a similar domain-specific payload) and make use of its helper functions as needed. This helps enforce correct cross-chain messaging, governance patterns, and available utilities.
-5. Reference spells in the `archive/` directory for examples of different onboarding patterns.
+5. If the spell onboards or offboards any rate limit key, declare the change in the spell test by overriding `_almRateLimitDelta()` or `_pauRateLimitDelta()` (see [Rate Limit Gates](#-rate-limit-gates)). Spell PRs do not edit `src/test-harness/`.
+6. Reference spells in the `archive/` directory for examples of different onboarding patterns.
 
 
 ## 🧪 Testing
@@ -85,6 +86,29 @@ forge test --help
 forge test --match-path "src/state-tests/*"
 ```
 
+### 🚦 Rate Limit Gates
+
+`src/test-harness/RateLimitRegistry.sol` maps every onboarded rate limit key to the integration it governs, per chain, for the ALM controllers and the Ethereum PAU. `GroveTestBase` runs two kinds of gates against it, in every spell suite and in `GroveStateTests`, each before and after the spell executes:
+
+- **Coverage** (`test_<CHAIN>_*RateLimitsRegistered`) replays every `RateLimitDataSet` event up to the fork block, then the events the payloads emitted on that chain, and requires the live keys and the registry to match in both directions. Each registered limit must also hold a plausible value.
+- **E2E** (`test_<CHAIN>_*IntegrationsOperational`) runs a round trip through each registered integration that has a runner (ERC4626 today) and logs the categories that do not have one yet. A vault whose deposit key was offboarded must refuse deposits, and any remaining position must still be withdrawable.
+
+The registry describes chain state before the spell. A spell that adds or removes keys declares that change in its test, dispatching on `block.chainid`:
+
+```solidity
+function _almRateLimitDelta() internal view override returns (RateLimitRegistryDelta memory delta) {
+    if (block.chainid != 1) return delta;
+
+    delta.added = new RateLimitIntegration[](1);
+    delta.added[0] = RateLimitIntegration({ label: "Transfer-USDC-NEW_DESTINATION", ... });
+
+    delta.removedKeys = new bytes32[](1);
+    delta.removedKeys[0] = _limitKey("LIMIT_ASSET_TRANSFER", Ethereum.USDC, Ethereum.AGORA_AUSD_MINT);
+}
+```
+
+`added` holds whole new entries and `removedKeys` holds keys the spell sets to a `maxAmount` of zero. An entry left with no keys is dropped. A delta that removes an unregistered key or adds a registered one fails the suite. A spell that only changes the values of registered keys needs no delta.
+
 ## 📦 Archive
 
 The `archive/` directory stores all historical spells that have been executed on-chain. Each archived spell includes:
@@ -93,5 +117,7 @@ The `archive/` directory stores all historical spells that have been executed on
 - The corresponding test file (`GroveEthereum_YYYYMMDD.t.sol`) used to test the spell at the time of its deployment
 
 If the archived spell introduced any new addresses, the commit archiving the spell should also update the `grove-address-registry` submodule to include these new addresses.
+
+If the spell test declared a rate limit delta, the archive PR folds it into `src/test-harness/RateLimitRegistry.sol`: add the `added` entries to the matching `_almIntegrations<Chain>()` or `_pauIntegrationsEthereum()` array (and bump its length), and delete the `removedKeys` from their entries (deleting an entry left with no keys). The archived test keeps its override unchanged. Once `src/proposals/` is empty, `GroveStateTests` checks the fold against live chain state.
 
 **Note:** Archived spells may not compile or run tests with the current codebase, as they may depend on older versions of helper libraries or test harnesses. If you need to run tests for a historical spell, check out the git commit from when that spell was in the `src/proposals/` directory.
