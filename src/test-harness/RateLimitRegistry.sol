@@ -727,7 +727,7 @@ abstract contract RateLimitRegistry is CommonRateLimitTests {
             integration : Ethereum.UNISWAP_V3_AUSD_USDC,
             asset       : Ethereum.AUSD,
             entryId     : _limitKey("LIMIT_UNISWAP_V3_DEPOSIT", Ethereum.AUSD, Ethereum.UNISWAP_V3_AUSD_USDC),
-            entryId2    : _limitKey("LIMIT_UNISWAP_V3_SWAP", Ethereum.AUSD, Ethereum.UNISWAP_V3_AUSD_USDC),
+            entryId2    : bytes32(0),
             exitId      : _limitKey("LIMIT_UNISWAP_V3_WITHDRAW", Ethereum.AUSD, Ethereum.UNISWAP_V3_AUSD_USDC),
             exitId2     : bytes32(0),
             extraData   : ""
@@ -739,7 +739,7 @@ abstract contract RateLimitRegistry is CommonRateLimitTests {
             integration : Ethereum.UNISWAP_V3_AUSD_USDC,
             asset       : Ethereum.USDC,
             entryId     : _limitKey("LIMIT_UNISWAP_V3_DEPOSIT", Ethereum.USDC, Ethereum.UNISWAP_V3_AUSD_USDC),
-            entryId2    : _limitKey("LIMIT_UNISWAP_V3_SWAP", Ethereum.USDC, Ethereum.UNISWAP_V3_AUSD_USDC),
+            entryId2    : bytes32(0),
             exitId      : _limitKey("LIMIT_UNISWAP_V3_WITHDRAW", Ethereum.USDC, Ethereum.UNISWAP_V3_AUSD_USDC),
             exitId2     : bytes32(0),
             extraData   : ""
