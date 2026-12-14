@@ -12,6 +12,7 @@ import { ChainId, ChainIdUtils } from "src/libraries/helpers/ChainId.sol";
 
 import { CommonALMTestBase } from "./CommonALMTestBase.sol";
 import { CommonPauTestBase } from "./CommonPauTestBase.sol";
+import { EventReplay }       from "./EventReplay.sol";
 
 /// @dev The kind of integration a rate limit key belongs to; the E2E runners dispatch on it.
 enum Category {
@@ -215,8 +216,6 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
     bytes32 internal constant RATE_LIMIT_DATA_SET =
         keccak256("RateLimitDataSet(bytes32,uint256,uint256,uint256,uint256)");
 
-    uint256 internal constant ETHERSCAN_PAGE_SIZE = 1000;
-
     function _almIntegrations() internal view virtual returns (RateLimitIntegration[] memory);
     function _pauIntegrations() internal view virtual returns (RateLimitIntegration[] memory);
 
@@ -252,7 +251,7 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
 
         RateLimitIntegration[] memory base = pau ? _pauIntegrations() : _almIntegrations();
 
-        VmSafe.EthGetLogs[] memory onChainLogs = _fetchRateLimitLogs(rateLimits);
+        VmSafe.EthGetLogs[] memory onChainLogs = EventReplay.fetchLogs(rateLimits, RATE_LIMIT_DATA_SET, 0);
 
         _testRateLimits("pre-execution", rateLimits, base, _liveRateLimitKeys(onChainLogs, chain, rateLimits));
 
@@ -268,21 +267,11 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
 
     /// @dev The last event per key wins, and a zero maxAmount offboards the key.
     function _liveRateLimitKeys(VmSafe.EthGetLogs[] memory onChainLogs, ChainId chain, address rateLimits)
-        internal view returns (bytes32[] memory keys)
+        internal view returns (bytes32[] memory)
     {
-        keys = RateLimitTestHelpers.replay(onChainLogs);
-
-        CapturedLog[] storage captured = executionLogs[chain];
-
-        for (uint256 i; i < captured.length; ++i) {
-            if (captured[i].emitter != rateLimits)            continue;
-            if (captured[i].topics.length < 2)                continue;
-            if (captured[i].topics[0] != RATE_LIMIT_DATA_SET) continue;
-
-            ( uint256 maxAmount,,, ) = abi.decode(captured[i].data, (uint256, uint256, uint256, uint256));
-
-            keys = RateLimitTestHelpers.applyEvent(keys, captured[i].topics[1], maxAmount);
-        }
+        return RateLimitTestHelpers.replay(
+            EventReplay.merge(onChainLogs, executionLogs[chain], rateLimits, RATE_LIMIT_DATA_SET)
+        );
     }
 
     /// @dev Asserts the registry and the live set match, then that each registered limit
@@ -299,129 +288,6 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
 
         for (uint256 i; i < integrations.length; ++i) {
             _checkRateLimitValues(rateLimits, integrations[i]);
-        }
-    }
-
-    /// @dev Etherscan v2 does not support every chain Grove deploys to, so chains it does
-    /// not index are read straight from the fork RPC instead. Grove already applies the
-    /// same split for block-by-timestamp lookups in SpellRunner.
-    function _fetchRateLimitLogs(address rateLimits) internal returns (VmSafe.EthGetLogs[] memory logs) {
-        ChainId chain = ChainIdUtils.fromUint(block.chainid);
-
-        if (_etherscanSupportsChain(chain)) {
-            return _fetchLogsEtherscan(rateLimits);
-        }
-
-        bytes32[] memory topics = new bytes32[](1);
-        topics[0] = RATE_LIMIT_DATA_SET;
-
-        return vm.eth_getLogs(0, block.number, rateLimits, topics);
-    }
-
-    function _etherscanSupportsChain(ChainId chain) internal pure returns (bool) {
-        return chain != ChainIdUtils.Plume() && chain != ChainIdUtils.Robinhood();
-    }
-
-    /// @dev Pages through the Etherscan log API. Bounded at the forked block because the
-    /// API reports up to the chain head, which runs ahead of the fork and would surface
-    /// keys the forked state does not have.
-    function _fetchLogsEtherscan(address rateLimits) internal returns (VmSafe.EthGetLogs[] memory logs) {
-        logs = new VmSafe.EthGetLogs[](0);
-
-        for (uint256 page = 1;; ++page) {
-            VmSafe.EthGetLogs[] memory pageLogs = _fetchLogsEtherscanPage(rateLimits, page);
-
-            logs = _concat(logs, pageLogs);
-
-            if (pageLogs.length < ETHERSCAN_PAGE_SIZE) break;
-        }
-    }
-
-    function _fetchLogsEtherscanPage(address rateLimits, uint256 page)
-        internal returns (VmSafe.EthGetLogs[] memory logs)
-    {
-        string memory chainId = vm.toString(block.chainid);
-
-        string memory url = string(
-            abi.encodePacked(
-                "https://api.etherscan.io/v2/api?",
-                "chainid=", chainId,
-                "&module=logs",
-                "&action=getLogs",
-                "&fromBlock=0",
-                "&toBlock=", vm.toString(block.number),
-                "&address=", vm.toString(rateLimits),
-                "&topic0=", vm.toString(RATE_LIMIT_DATA_SET),
-                "&page=", vm.toString(page),
-                "&offset=", vm.toString(ETHERSCAN_PAGE_SIZE),
-                "&apikey=", vm.envString("ETHERSCAN_API_KEY")
-            )
-        );
-
-        string[] memory curlCmd = new string[](8);
-        curlCmd[0] = "curl";
-        curlCmd[1] = "-s";
-        curlCmd[2] = "--request";
-        curlCmd[3] = "GET";
-        curlCmd[4] = "--url";
-        curlCmd[5] = url;
-        curlCmd[6] = "--header";
-        curlCmd[7] = "accept: application/json";
-
-        string memory response;
-        bool          statusOk;
-
-        // Etherscan free tier is limited to 5 calls/second and test contracts run
-        // in parallel, so back off and retry on a failed status before failing hard
-        for (uint256 attempt; attempt < 10; ++attempt) {
-            if (attempt > 0) vm.sleep(1000);
-
-            response = string(vm.ffi(curlCmd));
-
-            if (!vm.keyExistsJson(response, ".status")) continue;
-
-            string memory status = vm.parseJsonString(response, ".status");
-
-            // An empty page reports status "0" with "No records found", which is terminal
-            if (keccak256(bytes(status)) == keccak256(bytes("0"))) {
-                if (_isNoRecords(response)) return new VmSafe.EthGetLogs[](0);
-                continue;
-            }
-
-            statusOk = true;
-            break;
-        }
-
-        require(
-            statusOk,
-            string(abi.encodePacked(
-                "CommonRateLimitTests/etherscan-failed chainId=", chainId, " response=", response
-            ))
-        );
-
-        return _parseEtherscanLogs(response);
-    }
-
-    function _isNoRecords(string memory response) private view returns (bool) {
-        return keccak256(bytes(vm.parseJsonString(response, ".message"))) == keccak256(bytes("No records found"));
-    }
-
-    function _parseEtherscanLogs(string memory response)
-        private view returns (VmSafe.EthGetLogs[] memory logs)
-    {
-        uint256 count;
-
-        while (vm.keyExistsJson(response, string(abi.encodePacked(".result[", vm.toString(count), "].address")))) {
-            ++count;
-        }
-
-        logs = new VmSafe.EthGetLogs[](count);
-
-        for (uint256 i; i < count; ++i) {
-            string memory entry = string(abi.encodePacked(".result[", vm.toString(i), "]"));
-
-            logs[i].topics = vm.parseJsonBytes32Array(response, string(abi.encodePacked(entry, ".topics")));
-            logs[i].data   = vm.parseJsonBytes(response,        string(abi.encodePacked(entry, ".data")));
         }
     }
 
@@ -545,20 +411,6 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
             revert(string(abi.encodePacked(
                 "CommonRateLimitTests/asset-has-no-decimals ", vm.toString(asset)
             )));
-        }
-    }
-
-    function _concat(VmSafe.EthGetLogs[] memory left, VmSafe.EthGetLogs[] memory right)
-        private pure returns (VmSafe.EthGetLogs[] memory joined)
-    {
-        joined = new VmSafe.EthGetLogs[](left.length + right.length);
-
-        for (uint256 i; i < left.length; ++i) {
-            joined[i] = left[i];
-        }
-
-        for (uint256 i; i < right.length; ++i) {
-            joined[left.length + i] = right[i];
         }
     }
 
