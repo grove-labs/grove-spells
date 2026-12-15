@@ -102,6 +102,92 @@ contract EventReplayTest is Test {
         assertEq(logs[0].data, "x");
     }
 
+    function test_parseEtherscanLogsReadsLogIndex() public view {
+        string memory response = string.concat(
+            '{"status":"1","message":"OK","result":[',
+            '{"address":"0x0000000000000000000000000000001234567890","topics":["', vm.toString(TOPIC0), '"],',
+            '"data":"0x","blockNumber":"0x10","logIndex":"0x","transactionHash":"', vm.toString(keccak256("tx1")), '"},',
+            '{"address":"0x0000000000000000000000000000001234567890","topics":["', vm.toString(TOPIC0), '"],',
+            '"data":"0x","blockNumber":"0x10","logIndex":"0x1a","transactionHash":"', vm.toString(keccak256("tx1")), '"}',
+            ']}'
+        );
+
+        VmSafe.EthGetLogs[] memory logs = EventReplay.parseEtherscanLogs(response);
+
+        assertEq(logs[0].logIndex, 0);
+        assertEq(logs[1].logIndex, 26);
+    }
+
+    function test_sortByPositionOrdersGrantAndRevokeInOneBlock() public pure {
+        VmSafe.EthGetLogs[] memory logs = new VmSafe.EthGetLogs[](5);
+        logs[0] = _positioned(20, 3, TOPIC0, "grant-late");
+        logs[1] = _positioned(10, 0, TOPIC0, "grant-first");
+        logs[2] = _positioned(20, 1, TOPIC0, "grant");
+        logs[3] = _positioned(20, 2, OTHER0, "revoke");
+        logs[4] = _positioned(15, 7, OTHER0, "revoke-early");
+
+        logs = EventReplay.sortByPosition(logs);
+
+        assertEq(logs[0].data, "grant-first");
+        assertEq(logs[1].data, "revoke-early");
+        assertEq(logs[2].data, "grant");
+        assertEq(logs[3].data, "revoke");
+        assertEq(logs[4].data, "grant-late");
+    }
+
+    function test_sortByPositionKeepsOrderOfEqualPositions() public pure {
+        VmSafe.EthGetLogs[] memory logs = new VmSafe.EthGetLogs[](3);
+        logs[0] = _positioned(5, 0, TOPIC0, "a");
+        logs[1] = _positioned(5, 0, OTHER0, "b");
+        logs[2] = _positioned(4, 9, TOPIC0, "c");
+
+        logs = EventReplay.sortByPosition(logs);
+
+        assertEq(logs[0].data, "c");
+        assertEq(logs[1].data, "a");
+        assertEq(logs[2].data, "b");
+    }
+
+    function test_filterKeepsSeveralTopicsInCaptureOrder() public pure {
+        SpellRunner.CapturedLog[] memory captured = new SpellRunner.CapturedLog[](5);
+        captured[0] = _captured(EMITTER, OTHER0, "revoke");
+        captured[1] = _captured(EMITTER, keccak256("Third()"), "x");
+        captured[2] = _captured(OTHER,   TOPIC0, "y");
+        captured[3] = _captured(EMITTER, TOPIC0, "grant");
+        captured[4] = _captured(EMITTER, OTHER0, "revoke-again");
+
+        bytes32[] memory topic0s = new bytes32[](2);
+        topic0s[0] = TOPIC0;
+        topic0s[1] = OTHER0;
+
+        VmSafe.EthGetLogs[] memory logs = EventReplay.filter(captured, EMITTER, topic0s);
+
+        assertEq(logs.length, 3);
+        assertEq(logs[0].data, "revoke");
+        assertEq(logs[1].data, "grant");
+        assertEq(logs[2].data, "revoke-again");
+    }
+
+    function test_mergeSeveralTopicsAppendsAfterOnChainLogs() public pure {
+        VmSafe.EthGetLogs[] memory onChain = new VmSafe.EthGetLogs[](1);
+        onChain[0] = _log(10, "x");
+
+        SpellRunner.CapturedLog[] memory captured = new SpellRunner.CapturedLog[](2);
+        captured[0] = _captured(EMITTER, OTHER0, "a");
+        captured[1] = _captured(EMITTER, TOPIC0, "b");
+
+        bytes32[] memory topic0s = new bytes32[](2);
+        topic0s[0] = TOPIC0;
+        topic0s[1] = OTHER0;
+
+        VmSafe.EthGetLogs[] memory logs = EventReplay.merge(onChain, captured, EMITTER, topic0s);
+
+        assertEq(logs.length, 3);
+        assertEq(logs[0].data, "x");
+        assertEq(logs[1].data, "a");
+        assertEq(logs[2].data, "b");
+    }
+
     function test_etherscanUrlCarriesQuery() public pure {
         assertEq(
             EventReplay.etherscanUrl(8453, EMITTER, TOPIC0, 123, 456, 1000),
@@ -180,6 +266,35 @@ contract EventReplayTest is Test {
         _assertFetchedFrom(all, rateLimitDataSet, lastBlock + 1);
     }
 
+    function test_fetchSeveralTopicsOnRpcChainIsSorted() public {
+        vm.createSelectFork(vm.envString("PLUME_RPC_URL"), 111266389);
+
+        bytes32[] memory topic0s = new bytes32[](2);
+        topic0s[0] = keccak256("RoleGranted(bytes32,address,address)");
+        topic0s[1] = keccak256("RoleRevoked(bytes32,address,address)");
+
+        VmSafe.EthGetLogs[] memory logs = EventReplay.fetchLogs(Plume.GROVE_EXECUTOR, topic0s, 0);
+
+        assertEq(
+            logs.length,
+            EventReplay.fetchLogs(Plume.GROVE_EXECUTOR, topic0s[0], 0).length +
+            EventReplay.fetchLogs(Plume.GROVE_EXECUTOR, topic0s[1], 0).length
+        );
+
+        bool sawRevoke;
+
+        for (uint256 i = 1; i < logs.length; ++i) {
+            assertTrue(
+                logs[i - 1].blockNumber < logs[i].blockNumber ||
+                (logs[i - 1].blockNumber == logs[i].blockNumber && logs[i - 1].logIndex < logs[i].logIndex)
+            );
+
+            if (logs[i].topics[0] == topic0s[1]) sawRevoke = true;
+        }
+
+        assertTrue(sawRevoke);
+    }
+
     function _assertFetchedFrom(VmSafe.EthGetLogs[] memory all, bytes32 topic0, uint256 fromBlock) private {
         uint256 expected;
 
@@ -220,6 +335,14 @@ contract EventReplayTest is Test {
         log.topics[0]   = TOPIC0;
         log.data        = data;
         log.blockNumber = blockNumber;
+    }
+
+    function _positioned(uint64 blockNumber, uint256 logIndex, bytes32 topic0, bytes memory data)
+        private pure returns (VmSafe.EthGetLogs memory log)
+    {
+        log = _log(blockNumber, data);
+        log.topics[0] = topic0;
+        log.logIndex  = logIndex;
     }
 
     function _logs1(VmSafe.EthGetLogs memory log) private pure returns (VmSafe.EthGetLogs[] memory logs) {

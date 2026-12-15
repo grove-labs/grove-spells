@@ -27,6 +27,39 @@ library EventReplay {
         return VM.eth_getLogs(fromBlock, block.number, emitter, topics);
     }
 
+    function fetchLogs(address emitter, bytes32[] memory topic0s, uint256 fromBlock)
+        internal returns (VmSafe.EthGetLogs[] memory logs)
+    {
+        logs = new VmSafe.EthGetLogs[](0);
+
+        for (uint256 i; i < topic0s.length; ++i) {
+            VmSafe.EthGetLogs[] memory fetched = fetchLogs(emitter, topic0s[i], fromBlock);
+
+            logs = _concat(logs, fetched, fetched.length);
+        }
+
+        return sortByPosition(logs);
+    }
+
+    function sortByPosition(VmSafe.EthGetLogs[] memory logs)
+        internal pure returns (VmSafe.EthGetLogs[] memory)
+    {
+        for (uint256 i = 1; i < logs.length; ++i) {
+            VmSafe.EthGetLogs memory log = logs[i];
+
+            uint256 j = i;
+
+            while (j > 0 && _after(logs[j - 1], log)) {
+                logs[j] = logs[j - 1];
+                --j;
+            }
+
+            logs[j] = log;
+        }
+
+        return logs;
+    }
+
     function etherscanSupportsChain(ChainId chain) internal pure returns (bool) {
         return chain != ChainIdUtils.Plume() && chain != ChainIdUtils.Robinhood();
     }
@@ -105,7 +138,14 @@ library EventReplay {
             logs[i].data            = VM.parseJsonBytes(response,        string(abi.encodePacked(entry, ".data")));
             logs[i].blockNumber     = uint64(VM.parseJsonUint(response,  string(abi.encodePacked(entry, ".blockNumber"))));
             logs[i].transactionHash = VM.parseJsonBytes32(response,      string(abi.encodePacked(entry, ".transactionHash")));
+            logs[i].logIndex        = parseHexQuantity(VM.parseJsonString(response, string(abi.encodePacked(entry, ".logIndex"))));
         }
+    }
+
+    function parseHexQuantity(string memory quantity) internal pure returns (uint256) {
+        if (keccak256(bytes(quantity)) == keccak256("0x")) return 0;
+
+        return VM.parseUint(quantity);
     }
 
     function merge(
@@ -119,7 +159,27 @@ library EventReplay {
         return _concat(onChain, matching, matching.length);
     }
 
+    function merge(
+        VmSafe.EthGetLogs[]          memory onChain,
+        SpellRunner.CapturedLog[]    memory captured,
+        address                             emitter,
+        bytes32[]                    memory topic0s
+    ) internal pure returns (VmSafe.EthGetLogs[] memory) {
+        VmSafe.EthGetLogs[] memory matching = filter(captured, emitter, topic0s);
+
+        return _concat(onChain, matching, matching.length);
+    }
+
     function filter(SpellRunner.CapturedLog[] memory captured, address emitter, bytes32 topic0)
+        internal pure returns (VmSafe.EthGetLogs[] memory logs)
+    {
+        bytes32[] memory topic0s = new bytes32[](1);
+        topic0s[0] = topic0;
+
+        return filter(captured, emitter, topic0s);
+    }
+
+    function filter(SpellRunner.CapturedLog[] memory captured, address emitter, bytes32[] memory topic0s)
         internal pure returns (VmSafe.EthGetLogs[] memory logs)
     {
         logs = new VmSafe.EthGetLogs[](captured.length);
@@ -127,9 +187,9 @@ library EventReplay {
         uint256 count;
 
         for (uint256 i; i < captured.length; ++i) {
-            if (captured[i].emitter != emitter)   continue;
-            if (captured[i].topics.length == 0)   continue;
-            if (captured[i].topics[0] != topic0)  continue;
+            if (captured[i].emitter != emitter)              continue;
+            if (captured[i].topics.length == 0)              continue;
+            if (!_contains(topic0s, captured[i].topics[0]))  continue;
 
             logs[count].emitter = captured[i].emitter;
             logs[count].topics  = captured[i].topics;
@@ -185,6 +245,20 @@ library EventReplay {
 
     function _isNoRecords(string memory response) private pure returns (bool) {
         return keccak256(bytes(VM.parseJsonString(response, ".message"))) == keccak256(bytes("No records found"));
+    }
+
+    function _after(VmSafe.EthGetLogs memory a, VmSafe.EthGetLogs memory b) private pure returns (bool) {
+        if (a.blockNumber != b.blockNumber) return a.blockNumber > b.blockNumber;
+
+        return a.logIndex > b.logIndex;
+    }
+
+    function _contains(bytes32[] memory values, bytes32 value) private pure returns (bool) {
+        for (uint256 i; i < values.length; ++i) {
+            if (values[i] == value) return true;
+        }
+
+        return false;
     }
 
     function _concat(VmSafe.EthGetLogs[] memory left, VmSafe.EthGetLogs[] memory right, uint256 rightLength)
