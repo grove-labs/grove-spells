@@ -24,7 +24,10 @@ the highest-value finding is a mismatch between the description, the payload, an
     registry constants. All of that is routine. When the spell test declared a rate limit delta,
     the archive PR also folds it into `src/test-harness/RateLimitRegistry.sol`: `added` entries
     join the matching per-chain array, `removedKeys` leave their entries, and an entry left with
-    no keys is deleted. A delta left unfolded, or folded only partly, is a finding.
+    no keys is deleted. A role delta is folded into `src/test-harness/RoleRegistry.sol` the same
+    way: `granted` members join the matching `_roleMembers<Chain>()` array, `revoked` members
+    leave it, and a new target joins `_roleTargets<Chain>()`. A delta left unfolded, or folded
+    only partly, is a finding.
   - **Infra PR**: changes to `src/libraries/`, `src/test-harness/`, CI, or docs. Review as
     ordinary Solidity/Foundry code; this is where deeper analysis pays off.
 
@@ -68,7 +71,13 @@ the highest-value finding is a mismatch between the description, the payload, an
     test: new entries in `added`, offboarded keys in `removedKeys`. Value changes to keys that
     stay live need none. A spell PR does not edit `RateLimitRegistry.sol` or anything else under
     `src/test-harness/`.
-11. **Dependency pins.** Any change to a `lib/` submodule needs a matching `foundry.lock` entry in
+11. **Role delta.** A payload that grants or revokes any OpenZeppelin role (`grantRole`,
+    `revokeRole`, or a helper such as a controller init library that does so) needs a matching
+    `_roleDelta()` override in the spell test: new members in `granted`, removed members in
+    `revoked`, each as `(target, role, account)`. A spell that adds a role contract, such as a
+    new controller, also overrides `_roleTargets()` with the new address. A spell PR does not
+    edit `RoleRegistry.sol`.
+12. **Dependency pins.** Any change to a `lib/` submodule needs a matching `foundry.lock` entry in
     the same commit, pinned to a specific commit, and a row in the body's "Dependencies Updated"
     table when the spell itself introduces the dependency.
 
