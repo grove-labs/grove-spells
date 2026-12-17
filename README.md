@@ -109,6 +109,8 @@ function _almRateLimitDelta() internal view override returns (RateLimitRegistryD
 
 `added` holds whole new entries and `removedKeys` holds keys the spell sets to a `maxAmount` of zero. An entry left with no keys is dropped. A delta that removes an unregistered key or adds a registered one fails the suite. A spell that only changes the values of registered keys needs no delta.
 
+A key zeroed on chain outside a spell leaves its entry and goes into the registry's retired list with the block of the event that zeroed it. Forks before that block must still have the key live, and forks at or after it must not.
+
 ## 📦 Archive
 
 The `archive/` directory stores all historical spells that have been executed on-chain. Each archived spell includes:
