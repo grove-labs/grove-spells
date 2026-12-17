@@ -51,6 +51,14 @@ struct RateLimitRegistryDelta {
     bytes32[]              removedKeys;
 }
 
+/// @dev A key that was zeroed on chain outside a spell. It must be live on forks before
+/// 'retiredAtBlock', the block of the event that zeroed it, and not live from then on.
+struct RetiredRateLimit {
+    bytes32 key;
+    uint256 retiredAtBlock;
+    string  label;
+}
+
 library RateLimitTestHelpers {
 
     VmSafe private constant VM = VmSafe(address(uint160(uint256(keccak256("hevm cheat code")))));
@@ -125,6 +133,30 @@ library RateLimitTestHelpers {
         }
 
         assembly ("memory-safe") { mstore(result, count) }
+    }
+
+    function applyRetired(bytes32[] memory live, RetiredRateLimit[] memory retired, uint256 forkBlock)
+        internal pure returns (bytes32[] memory)
+    {
+        for (uint256 i; i < retired.length; ++i) {
+            bool isLive = containsKey(live, retired[i].key);
+
+            if (forkBlock < retired[i].retiredAtBlock) {
+                require(
+                    isLive,
+                    string(abi.encodePacked("CommonRateLimitTests/retired-rate-limit-not-live ", retired[i].label))
+                );
+
+                live = removeKey(live, retired[i].key);
+            } else {
+                require(
+                    !isLive,
+                    string(abi.encodePacked("CommonRateLimitTests/retired-rate-limit-still-live ", retired[i].label))
+                );
+            }
+        }
+
+        return live;
     }
 
     function registers(RateLimitIntegration[] memory integrations, bytes32 key) internal pure returns (bool) {
@@ -219,6 +251,9 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
     function _almIntegrations() internal view virtual returns (RateLimitIntegration[] memory);
     function _pauIntegrations() internal view virtual returns (RateLimitIntegration[] memory);
 
+    function _almRetiredRateLimits() internal view virtual returns (RetiredRateLimit[] memory);
+    function _pauRetiredRateLimits() internal view virtual returns (RetiredRateLimit[] memory);
+
     function _almRateLimitDelta() internal view virtual returns (RateLimitRegistryDelta memory delta) {}
     function _pauRateLimitDelta() internal view virtual returns (RateLimitRegistryDelta memory delta) {}
 
@@ -249,11 +284,19 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
     function _testRateLimitsPrePost(address rateLimits, bool pau) internal {
         ChainId chain = ChainIdUtils.fromUint(block.chainid);
 
-        RateLimitIntegration[] memory base = pau ? _pauIntegrations() : _almIntegrations();
+        RateLimitIntegration[] memory base    = pau ? _pauIntegrations()      : _almIntegrations();
+        RetiredRateLimit[]     memory retired = pau ? _pauRetiredRateLimits() : _almRetiredRateLimits();
+
+        uint256 forkBlock = block.number;
 
         VmSafe.EthGetLogs[] memory onChainLogs = EventReplay.fetchLogs(rateLimits, RATE_LIMIT_DATA_SET, 0);
 
-        _testRateLimits("pre-execution", rateLimits, base, _liveRateLimitKeys(onChainLogs, chain, rateLimits));
+        _testRateLimits(
+            "pre-execution",
+            rateLimits,
+            base,
+            RateLimitTestHelpers.applyRetired(_liveRateLimitKeys(onChainLogs, chain, rateLimits), retired, forkBlock)
+        );
 
         executeAllPayloadsAndBridges();
 
@@ -262,7 +305,12 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
             pau ? _pauRateLimitDelta() : _almRateLimitDelta()
         );
 
-        _testRateLimits("post-execution", rateLimits, expected, _liveRateLimitKeys(onChainLogs, chain, rateLimits));
+        _testRateLimits(
+            "post-execution",
+            rateLimits,
+            expected,
+            RateLimitTestHelpers.applyRetired(_liveRateLimitKeys(onChainLogs, chain, rateLimits), retired, forkBlock)
+        );
     }
 
     /// @dev The last event per key wins, and a zero maxAmount offboards the key.

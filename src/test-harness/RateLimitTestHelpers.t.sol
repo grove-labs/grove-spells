@@ -8,7 +8,8 @@ import {
     Category,
     RateLimitIntegration,
     RateLimitRegistryDelta,
-    RateLimitTestHelpers
+    RateLimitTestHelpers,
+    RetiredRateLimit
 } from "./CommonRateLimitTests.sol";
 
 contract RateLimitTestHelpersTest is Test {
@@ -117,10 +118,58 @@ contract RateLimitTestHelpersTest is Test {
         this.applyDelta(_base(), delta);
     }
 
+    function test_applyRetiredConsumesLiveKeyBeforeRetirement() public pure {
+        bytes32[] memory live = new bytes32[](2);
+        live[0] = keccak256("A");
+        live[1] = keccak256("R");
+
+        bytes32[] memory result = RateLimitTestHelpers.applyRetired(live, _retired(), 99);
+
+        assertEq(result.length, 1);
+        assertEq(result[0], keccak256("A"));
+    }
+
+    function test_applyRetiredIgnoresAbsentKeyFromRetirement() public pure {
+        bytes32[] memory live = new bytes32[](1);
+        live[0] = keccak256("A");
+
+        bytes32[] memory result = RateLimitTestHelpers.applyRetired(live, _retired(), 100);
+
+        assertEq(result.length, 1);
+        assertEq(result[0], keccak256("A"));
+    }
+
+    function test_applyRetiredRevertsOnMissingKeyBeforeRetirement() public {
+        bytes32[] memory live = new bytes32[](1);
+        live[0] = keccak256("A");
+
+        vm.expectRevert(bytes("CommonRateLimitTests/retired-rate-limit-not-live R"));
+        this.applyRetired(live, _retired(), 99);
+    }
+
+    function test_applyRetiredRevertsOnLiveKeyFromRetirement() public {
+        bytes32[] memory live = new bytes32[](1);
+        live[0] = keccak256("R");
+
+        vm.expectRevert(bytes("CommonRateLimitTests/retired-rate-limit-still-live R"));
+        this.applyRetired(live, _retired(), 100);
+    }
+
     function applyDelta(RateLimitIntegration[] memory base, RateLimitRegistryDelta memory delta)
         external pure returns (RateLimitIntegration[] memory)
     {
         return RateLimitTestHelpers.applyDelta(base, delta);
+    }
+
+    function applyRetired(bytes32[] memory live, RetiredRateLimit[] memory retired, uint256 forkBlock)
+        external pure returns (bytes32[] memory)
+    {
+        return RateLimitTestHelpers.applyRetired(live, retired, forkBlock);
+    }
+
+    function _retired() private pure returns (RetiredRateLimit[] memory retired) {
+        retired = new RetiredRateLimit[](1);
+        retired[0] = RetiredRateLimit({ key: keccak256("R"), retiredAtBlock: 100, label: "R" });
     }
 
     function _base() private pure returns (RateLimitIntegration[] memory base) {
