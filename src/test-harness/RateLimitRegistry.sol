@@ -9,7 +9,7 @@ import { Robinhood } from "lib/grove-address-registry/src/Robinhood.sol";
 
 import { ChainId, ChainIdUtils } from "src/libraries/helpers/ChainId.sol";
 
-import { Category, CommonRateLimitTests, RateLimitIntegration } from "./CommonRateLimitTests.sol";
+import { Category, CommonRateLimitTests, RateLimitIntegration, RetiredRateLimit } from "./CommonRateLimitTests.sol";
 
 /// @dev Every rate limit key Grove has onboarded, mapped back to the integration it
 /// governs. Keys are hashes and cannot be reversed, so this mapping is maintained by hand
@@ -36,6 +36,35 @@ abstract contract RateLimitRegistry is CommonRateLimitTests {
         );
 
         return _pauIntegrationsEthereum();
+    }
+
+    function _almRetiredRateLimits() internal pure override returns (RetiredRateLimit[] memory) {
+        return new RetiredRateLimit[](0);
+    }
+
+    function _pauRetiredRateLimits() internal view override returns (RetiredRateLimit[] memory) {
+        require(
+            ChainIdUtils.fromUint(block.chainid) == ChainIdUtils.Ethereum(),
+            "RateLimitRegistry/no-pau-integrations-for-chain"
+        );
+
+        return _pauRetiredRateLimitsEthereum();
+    }
+
+    function _pauRetiredRateLimitsEthereum() internal pure returns (RetiredRateLimit[] memory retired) {
+        retired = new RetiredRateLimit[](2);
+
+        retired[0] = RetiredRateLimit({
+            key            : _limitKey("LIMIT_UNISWAP_V3_SWAP", Ethereum.AUSD, Ethereum.UNISWAP_V3_AUSD_USDC),
+            retiredAtBlock : 26_607_500,
+            label          : "UniswapV3-Swap-AUSD-UNISWAP_V3_AUSD_USDC"
+        });
+
+        retired[1] = RetiredRateLimit({
+            key            : _limitKey("LIMIT_UNISWAP_V3_SWAP", Ethereum.USDC, Ethereum.UNISWAP_V3_AUSD_USDC),
+            retiredAtBlock : 26_607_500,
+            label          : "UniswapV3-Swap-USDC-UNISWAP_V3_AUSD_USDC"
+        });
     }
 
     function _almIntegrationsEthereum() internal pure returns (RateLimitIntegration[] memory ints) {
