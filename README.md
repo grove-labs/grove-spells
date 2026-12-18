@@ -133,6 +133,8 @@ function _roleDelta() internal view override returns (RoleRegistryDelta memory d
 
 A delta that revokes an unregistered member or grants a registered one fails the suite. A spell that adds a role contract also overrides `_roleTargets()` to return the registry's list plus the new address, and lists every member the new contract holds after execution in `granted`. A controller migration therefore shows up as CONTROLLER revoked from the old controller and granted to the new one on the proxy and rate limits, plus the new controller's own ADMIN, RELAYER and FREEZER members.
 
+A role granted or revoked outside a spell, for example the freezer calling `removeRelayer`, is updated in the registry's members and also added to `_roleChanges()` as a `RoleChange` with the block of its event. Forks before that block expect the member as it was before the change, and forks at or after it expect the registry as listed. An entry whose grant is missing from the registry, or whose revoke is still in it, fails the suite.
+
 ## 📦 Archive
 
 The `archive/` directory stores all historical spells that have been executed on-chain. Each archived spell includes:

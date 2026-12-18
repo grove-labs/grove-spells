@@ -4,7 +4,7 @@ pragma solidity ^0.8.0;
 import { Test }   from "forge-std/Test.sol";
 import { VmSafe } from "forge-std/Vm.sol";
 
-import { RoleMember, RoleRegistryDelta, RoleTestHelpers } from "./CommonRoleTests.sol";
+import { RoleChange, RoleMember, RoleRegistryDelta, RoleTestHelpers } from "./CommonRoleTests.sol";
 
 contract RoleTestHelpersTest is Test {
 
@@ -122,10 +122,64 @@ contract RoleTestHelpersTest is Test {
         this.applyDelta(_base(), delta);
     }
 
+    function test_applyChangesKeepsRevokedMemberBeforeBlock() public pure {
+        RoleMember[] memory result = RoleTestHelpers.applyChanges(_base(), _change(OTHER, false), 99);
+
+        assertEq(result.length, 3);
+        assertTrue(RoleTestHelpers.contains(result, TARGET, ROLE, OTHER));
+    }
+
+    function test_applyChangesDropsRevokedMemberFromBlock() public pure {
+        RoleMember[] memory result = RoleTestHelpers.applyChanges(_base(), _change(OTHER, false), 100);
+
+        assertEq(result.length, 2);
+        assertFalse(RoleTestHelpers.contains(result, TARGET, ROLE, OTHER));
+    }
+
+    function test_applyChangesDropsGrantedMemberBeforeBlock() public pure {
+        RoleMember[] memory result = RoleTestHelpers.applyChanges(_base(), _change(BOB, true), 99);
+
+        assertEq(result.length, 1);
+        assertFalse(RoleTestHelpers.contains(result, TARGET, ROLE, BOB));
+        assertTrue(RoleTestHelpers.contains(result, TARGET, ROLE, ALICE));
+    }
+
+    function test_applyChangesKeepsGrantedMemberFromBlock() public pure {
+        RoleMember[] memory result = RoleTestHelpers.applyChanges(_base(), _change(BOB, true), 100);
+
+        assertEq(result.length, 2);
+        assertTrue(RoleTestHelpers.contains(result, TARGET, ROLE, BOB));
+    }
+
+    function test_applyChangesRevertsOnGrantMissingFromRegistry() public {
+        vm.expectRevert(bytes("CommonRoleTests/granted-role-not-registered CHANGE"));
+        this.applyChanges(_base(), _change(OTHER, true), 100);
+    }
+
+    function test_applyChangesRevertsOnRevokeStillInRegistry() public {
+        vm.expectRevert(bytes("CommonRoleTests/revoked-role-still-registered CHANGE"));
+        this.applyChanges(_base(), _change(BOB, false), 99);
+    }
+
     function applyDelta(RoleMember[] memory base, RoleRegistryDelta memory delta)
         external pure returns (RoleMember[] memory)
     {
         return RoleTestHelpers.applyDelta(base, delta);
+    }
+
+    function applyChanges(RoleMember[] memory base, RoleChange[] memory changes, uint256 forkBlock)
+        external pure returns (RoleMember[] memory)
+    {
+        return RoleTestHelpers.applyChanges(base, changes, forkBlock);
+    }
+
+    function _change(address account, bool granted) private pure returns (RoleChange[] memory changes) {
+        changes = new RoleChange[](1);
+        changes[0] = RoleChange({
+            member         : RoleMember("CHANGE", TARGET, ROLE, account),
+            granted        : granted,
+            changedAtBlock : 100
+        });
     }
 
     function _base() private pure returns (RoleMember[] memory base) {

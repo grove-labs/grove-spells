@@ -23,6 +23,12 @@ struct RoleRegistryDelta {
     RoleMember[] revoked;
 }
 
+struct RoleChange {
+    RoleMember member;
+    bool       granted;
+    uint256    changedAtBlock;
+}
+
 library RoleTestHelpers {
 
     bytes32 internal constant ROLE_GRANTED = keccak256("RoleGranted(bytes32,address,address)");
@@ -83,6 +89,36 @@ library RoleTestHelpers {
         }
     }
 
+    function applyChanges(RoleMember[] memory members, RoleChange[] memory changes, uint256 forkBlock)
+        internal pure returns (RoleMember[] memory)
+    {
+        for (uint256 i; i < changes.length; ++i) {
+            RoleMember memory member = changes[i].member;
+
+            bool registered = contains(members, member.target, member.role, member.account);
+
+            if (changes[i].granted) {
+                require(
+                    registered,
+                    string(abi.encodePacked("CommonRoleTests/granted-role-not-registered ", member.label))
+                );
+            } else {
+                require(
+                    !registered,
+                    string(abi.encodePacked("CommonRoleTests/revoked-role-still-registered ", member.label))
+                );
+            }
+
+            if (forkBlock >= changes[i].changedAtBlock) continue;
+
+            members = changes[i].granted
+                ? remove(members, member.target, member.role, member.account)
+                : _append(members, member);
+        }
+
+        return members;
+    }
+
     function contains(RoleMember[] memory members, address target, bytes32 role, address account)
         internal pure returns (bool)
     {
@@ -134,6 +170,7 @@ abstract contract CommonRoleTests is CommonPauTestBase {
 
     function _roleTargets() internal view virtual returns (address[] memory);
     function _roleMembers() internal view virtual returns (RoleMember[] memory);
+    function _roleChanges() internal view virtual returns (RoleChange[] memory);
 
     function _roleDelta() internal view virtual returns (RoleRegistryDelta memory delta) {}
 
@@ -165,7 +202,7 @@ abstract contract CommonRoleTests is CommonPauTestBase {
         ChainId chain = ChainIdUtils.fromUint(block.chainid);
 
         address[]    memory targets = _roleTargets();
-        RoleMember[] memory base    = _roleMembers();
+        RoleMember[] memory base    = RoleTestHelpers.applyChanges(_roleMembers(), _roleChanges(), block.number);
 
         VmSafe.EthGetLogs[][] memory onChainLogs = new VmSafe.EthGetLogs[][](targets.length);
 

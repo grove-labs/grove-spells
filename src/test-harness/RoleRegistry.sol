@@ -9,7 +9,7 @@ import { Robinhood } from "lib/grove-address-registry/src/Robinhood.sol";
 
 import { ChainId, ChainIdUtils } from "src/libraries/helpers/ChainId.sol";
 
-import { CommonRoleTests, RoleMember } from "./CommonRoleTests.sol";
+import { CommonRoleTests, RoleChange, RoleMember } from "./CommonRoleTests.sol";
 
 abstract contract RoleRegistry is CommonRoleTests {
 
@@ -64,6 +64,10 @@ abstract contract RoleRegistry is CommonRoleTests {
         if (chain == ChainIdUtils.Robinhood()) return _roleMembersRobinhood();
 
         revert("RoleRegistry/no-role-members-for-chain");
+    }
+
+    function _roleChanges() internal pure virtual override returns (RoleChange[] memory) {
+        return new RoleChange[](0);
     }
 
     function _expectedRoleAdmin(address target, bytes32 role) internal view virtual override returns (bytes32) {
