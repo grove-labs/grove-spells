@@ -109,6 +109,8 @@ function _almRateLimitDelta() internal view override returns (RateLimitRegistryD
 
 `added` holds whole new entries and `removedKeys` holds keys the spell sets to a `maxAmount` of zero. An entry left with no keys is dropped. A delta that removes an unregistered key or adds a registered one fails the suite. A spell that only changes the values of registered keys needs no delta.
 
+A spell test that executes the previous spell in `setUp()` (an `_executePreviousSpell()` helper) must run its payloads through `executePreviousMainnetPayload(payload, codehash)` and, for foreign payloads, `executePreviousForeignPayload(chain, payload, codehash)`, with the codehash pinned from the archived spell. Both record the events the previous spell emits, so the gates see its keys before and after the new spell executes. A payload executed any other way is invisible to the replay.
+
 A key zeroed on chain outside a spell leaves its entry and goes into the registry's retired list with the block of the event that zeroed it. Forks before that block must still have the key live, and forks at or after it must not.
 
 ## 📦 Archive

@@ -692,6 +692,42 @@ abstract contract SpellRunner is Test {
         chainData[ChainIdUtils.Ethereum()].spellExecuted = true;
     }
 
+    function executePreviousMainnetPayload(address payload, bytes32 codehash)
+        internal onChain(ChainIdUtils.Ethereum())
+    {
+        require(payload.codehash == codehash, "SpellRunner/previous-payload-codehash");
+
+        _startCapture();
+
+        vm.prank(Ethereum.PAUSE_PROXY);
+        IStarGuardLike(Ethereum.GROVE_STAR_GUARD).plot({
+            addr_ : payload,
+            tag_  : codehash
+        });
+
+        address executed = IStarGuardLike(Ethereum.GROVE_STAR_GUARD).exec();
+
+        _endCapture(ChainIdUtils.Ethereum());
+
+        require(executed == payload, "SpellRunner/previous-payload-not-executed");
+    }
+
+    function executePreviousForeignPayload(ChainId chainId, address payload, bytes32 codehash)
+        internal onChain(chainId)
+    {
+        require(chainId != ChainIdUtils.Ethereum(),   "SpellRunner/previous-payload-not-foreign");
+        require(payload.codehash == codehash,         "SpellRunner/previous-payload-codehash");
+
+        IExecutor executor = chainData[chainId].executor;
+
+        _startCapture();
+
+        vm.prank(address(executor));
+        executor.executeDelegateCall(payload, abi.encodeWithSignature("execute()"));
+
+        _endCapture(chainId);
+    }
+
     function _startCapture() internal {
         vm.pauseGasMetering();
 
