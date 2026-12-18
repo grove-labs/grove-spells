@@ -13,7 +13,6 @@ import { ChainId, ChainIdUtils } from "src/libraries/helpers/ChainId.sol";
 import { CommonALMTestBase } from "./CommonALMTestBase.sol";
 import { CommonPauTestBase } from "./CommonPauTestBase.sol";
 
-/// @dev The kind of integration a rate limit key belongs to; the E2E runners dispatch on it.
 enum Category {
     AAVE,
     BASIN,
@@ -29,10 +28,7 @@ enum Category {
     UNISWAP_V3
 }
 
-/// @dev A single onboarded integration and the rate limit keys that govern it. Entry keys
-/// move funds in, exit keys move them out; an integration may use fewer than four.
-/// 'asset' is the token the limits are denominated in, whose decimals scale the sanity
-/// bounds. Zero means the denomination is not a single token, in which case 18 is assumed.
+/// @dev Zero asset means not a single token; 18 decimals assumed.
 struct RateLimitIntegration {
     string   label;
     Category category;
@@ -50,8 +46,6 @@ struct RateLimitRegistryDelta {
     bytes32[]              removedKeys;
 }
 
-/// @dev A key that was zeroed on chain outside a spell. It must be live on forks before
-/// 'retiredAtBlock', the block of the event that zeroed it, and not live from then on.
 struct RetiredRateLimit {
     bytes32 key;
     uint256 retiredAtBlock;
@@ -239,9 +233,6 @@ library RateLimitTestHelpers {
 
 }
 
-/// @dev Discovers the rate limit keys that are live on chain by replaying every
-/// RateLimitDataSet event, rather than trusting a hardcoded list. Both the legacy ALM
-/// controller and the PAU diamond declare an identical event, so one topic covers both.
 abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
 
     bytes32 internal constant RATE_LIMIT_DATA_SET =
@@ -314,7 +305,6 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
         );
     }
 
-    /// @dev The last event per key wins, and a zero maxAmount offboards the key.
     function _liveRateLimitKeys(VmSafe.EthGetLogs[] memory onChainLogs, ChainId chain, address rateLimits)
         internal view returns (bytes32[] memory keys)
     {
@@ -333,8 +323,6 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
         }
     }
 
-    /// @dev Asserts the registry and the live set match, then that each registered limit
-    /// holds a plausible value.
     function _testRateLimits(
         string                 memory phase,
         address                       rateLimits,
@@ -350,9 +338,6 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
         }
     }
 
-    /// @dev Etherscan v2 does not support every chain Grove deploys to, so chains it does
-    /// not index are read straight from the fork RPC instead. Grove already applies the
-    /// same split for block-by-timestamp lookups in SpellRunner.
     function _fetchRateLimitLogs(address rateLimits) internal returns (VmSafe.EthGetLogs[] memory logs) {
         ChainId chain = ChainIdUtils.fromUint(block.chainid);
 
@@ -370,9 +355,7 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
         return chain != ChainIdUtils.Plume() && chain != ChainIdUtils.Robinhood();
     }
 
-    /// @dev Pages through the Etherscan log API. Bounded at the forked block because the
-    /// API reports up to the chain head, which runs ahead of the fork and would surface
-    /// keys the forked state does not have.
+    /// @dev Bounded at the fork block; the API reports up to the chain head.
     function _fetchLogsEtherscan(address rateLimits) internal returns (VmSafe.EthGetLogs[] memory logs) {
         logs = new VmSafe.EthGetLogs[](0);
 
@@ -410,8 +393,7 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
         string memory response;
         bool          statusOk;
 
-        // Etherscan free tier is limited to 5 calls/second and test contracts run
-        // in parallel, so back off and retry on a failed status before failing hard
+        // Etherscan allows 5 calls/second and suites run in parallel.
         for (uint256 attempt; attempt < 10; ++attempt) {
             if (attempt > 0) vm.sleep(1000);
 
@@ -464,11 +446,7 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
         }
     }
 
-    /// @dev Rate limit keys are the hash of a limit name over its arguments. Both
-    /// controllers encode identically, so the same helpers reproduce ALM and PAU keys.
-    /// Numeric arguments are declared narrower than uint256 on chain (uint16 Centrifuge
-    /// ids, uint32 CCTP domains and LayerZero endpoint ids) but abi.encode pads them all
-    /// to a word, so one uint256 overload reproduces every numeric shape.
+    /// @dev abi.encode pads uint16/uint32 arguments to a word, so one uint256 overload covers them.
     function _limitKey(string memory name) internal pure returns (bytes32) {
         return keccak256(bytes(name));
     }
@@ -489,10 +467,6 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
         return keccak256(abi.encode(_limitKey(name), n));
     }
 
-    /// @dev Asserts the registry and the live set are the same set, in both directions.
-    /// A live key missing from the registry means an onboarding went unregistered. A
-    /// registered key that is not live means the registry kept an entry an offboarding
-    /// removed, which also catches a truncated log fetch silently shrinking the live set.
     function _checkRateLimitCoverage(
         RateLimitIntegration[] memory integrations,
         bytes32[]             memory discovered
@@ -536,9 +510,6 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
         assertEq(notLive,           0, "CommonRateLimitTests/registered-rate-limits-not-live");
     }
 
-    /// @dev Rejects limits that are implausible in either direction, which catches a
-    /// misplaced decimal in a spell. Unlimited caps are exempt, while zero and unlimited
-    /// slopes skip only the slope checks.
     function _checkRateLimitValue(address rateLimits, bytes32 key, address asset)
         private view returns (string memory problem)
     {
@@ -573,8 +544,6 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
         );
     }
 
-    /// @dev Limits denominated in something other than a single token record a zero asset
-    /// and fall back to 18, which is the convention the controllers use for those.
     function _assetDecimals(address asset) private view returns (uint8) {
         if (asset == address(0)) return 18;
 

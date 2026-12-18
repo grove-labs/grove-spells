@@ -14,20 +14,12 @@ import { Category, RateLimitIntegration, RateLimitTestHelpers } from "./CommonRa
 import { GroveLiquidityLayerContext }                           from "./CommonALMTestBase.sol";
 import { RateLimitRegistry }                                    from "./RateLimitRegistry.sol";
 
-/// @dev Exercises onboarded integrations against live chain state: enter with real funds,
-/// assert the rate limit moves and the position appears, then exit. The coverage gate
-/// proves a limit is configured; this proves the integration behind it still works.
-/// Each integration runs inside a snapshot so they cannot affect one another.
 abstract contract RateLimitE2ETests is RateLimitRegistry {
 
-    /// @dev Entry size, in whole units of the integration's asset. Small enough to sit
-    /// under any sane rate limit, large enough not to round to zero shares.
     uint256 internal constant E2E_UNITS = 1000;
 
-    /// @dev Wei of vault shares a round trip may lose to rounding in the vault's favour.
     uint256 internal constant SHARE_DUST = 2;
 
-    /// @dev Wei of the underlying a round trip may lose to the same rounding.
     uint256 internal constant ASSET_DUST = 2;
 
     function test_ETHEREUM_AlmIntegrationsOperational() public onChain(ChainIdUtils.Ethereum()) {
@@ -64,8 +56,6 @@ abstract contract RateLimitE2ETests is RateLimitRegistry {
         _testIntegrationsOperational(RateLimitTestHelpers.applyDelta(base, _almRateLimitDelta()));
     }
 
-    /// @dev Runs every integration even if one fails, so a broken integration does not
-    /// hide the state of the rest, then fails once with the whole picture logged.
     function _testIntegrationsOperational(RateLimitIntegration[] memory integrations) internal {
         uint256 failures;
 
@@ -88,15 +78,12 @@ abstract contract RateLimitE2ETests is RateLimitRegistry {
         assertEq(failures, 0, "RateLimitE2ETests/integrations-not-operational");
     }
 
-    /// @dev External only so the loop above can catch a revert; not meant to be called.
     function runIntegration(RateLimitIntegration memory integration) external {
         require(msg.sender == address(this), "RateLimitE2ETests/internal-only");
 
         _runIntegration(integration);
     }
 
-    /// @dev Categories land one at a time; anything without a runner yet is skipped rather
-    /// than silently passing, so the gap stays visible in the logs.
     function _runIntegration(RateLimitIntegration memory integration) internal {
         if (integration.category == Category.ERC4626) {
             _testERC4626Operational(integration);
@@ -124,9 +111,7 @@ abstract contract RateLimitE2ETests is RateLimitRegistry {
 
         uint256 entryLimit = ctx.rateLimits.getCurrentRateLimit(integration.entryId);
 
-        // The proxy often already holds the asset, and dealing over a live balance is both
-        // unnecessary and, for proxied tokens whose balance slot cannot be located, harmful:
-        // the search overwrites the implementation slot and bricks the token mid-test.
+        // deal2 on a proxied token with no findable balance slot overwrites its implementation.
         if (asset.balanceOf(address(ctx.proxy)) < amount) {
             deal2(address(asset), address(ctx.proxy), amount);
         }
@@ -156,13 +141,10 @@ abstract contract RateLimitE2ETests is RateLimitRegistry {
             string(abi.encodePacked("position did not grow ", integration.label))
         );
 
-        // sUSDE exits through a cooldown and Maple through a withdrawal queue, so neither
-        // onboarded a 4626 withdraw limit. Those integrations are entry-only here.
+        // sUSDe exits through a cooldown, so it has no 4626 withdraw key.
         if (integration.exitId == bytes32(0)) return;
 
-        // Exit on what the deposit actually minted rather than the nominal amount. A
-        // deposit rounds shares down, so asking for the full amount back can need one
-        // more share than it produced and revert on a position that started empty.
+        // A deposit rounds shares down, so exit on what it minted.
         uint256 exitAmount = vault.previewRedeem(shares);
 
         vm.prank(ctx.relayer);
@@ -225,10 +207,7 @@ abstract contract RateLimitE2ETests is RateLimitRegistry {
         );
     }
 
-    /// @dev Sized against the rate limit and the vault's own cap so the entry is testing
-    /// the integration rather than a limit that happens to be smaller than the test. A
-    /// zero cap is treated as unknown rather than full: Morpho Vault V2 gates maxDeposit
-    /// and reports zero even with room, so the deposit itself is left to be the judge.
+    /// @dev Morpho Vault V2 reports a zero maxDeposit even with room, so zero means unknown.
     function _entryAmount(
         GroveLiquidityLayerContext memory ctx,
         RateLimitIntegration       memory integration,
