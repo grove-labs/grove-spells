@@ -113,7 +113,7 @@ A key zeroed on chain outside a spell leaves its entry and goes into the registr
 
 ### 🔐 Role Gates
 
-`src/test-harness/RoleRegistry.sol` lists every OpenZeppelin role member, as `(target, role, account)`, on the contracts that hold roles: per chain the ALM proxy, rate limits and controller, the legacy controllers, the executor on foreign chains, and on Ethereum the PAU proxy, rate limits, access controls and beacon. `_roleTargets()` lists those contracts and `_roleMembers()` their members. `GroveTestBase` runs `test_<CHAIN>_RolesRegistered` against it, in every spell suite and in `GroveStateTests`, before and after the spell executes:
+`src/test-harness/RoleRegistry.sol` lists every OpenZeppelin role member, as `(target, role, account)`, on the contracts that hold roles: per chain the ALM proxy, rate limits and controller, the legacy controllers, the executor on foreign chains, and on Ethereum the PAU proxy, rate limits, access controls and beacon, the JTRSY and BUIDL basins, and staked GROVE. `_roleTargets()` lists those contracts and `_roleMembers()` their members. `GroveTestBase` runs `test_<CHAIN>_RolesRegistered` against it, in every spell suite and in `GroveStateTests`, before and after the spell executes:
 
 - Every `RoleGranted` and `RoleRevoked` event of each target is replayed in block and log order up to the fork block, then the events the payloads emitted on that chain. A grant adds a member and a revoke removes it.
 - The live members and the registry must match in both directions. A live member missing from the registry fails with `roles-not-registered`, and a registered member that is no longer live fails with `registered-roles-not-live`. Each member is also checked with `hasRole`, so a gap in the replay fails on its own.

@@ -19,10 +19,28 @@ abstract contract RoleRegistry is CommonRoleTests {
     bytes32 internal constant SUBMISSION_ROLE    = keccak256("SUBMISSION_ROLE");
     bytes32 internal constant GUARDIAN_ROLE      = keccak256("GUARDIAN_ROLE");
 
+    bytes32 internal constant MANAGER_ADMIN_ROLE     = keccak256("MANAGER_ADMIN_ROLE");
+    bytes32 internal constant MANAGER_ROLE           = keccak256("MANAGER_ROLE");
+    bytes32 internal constant PAUSER_ROLE            = keccak256("PAUSER_ROLE");
+    bytes32 internal constant REDEEMER_ROLE          = keccak256("REDEEMER_ROLE");
+    bytes32 internal constant REDEEMER_CONTRACT_ROLE = keccak256("REDEEMER_CONTRACT_ROLE");
+
+    bytes32 internal constant DEPOSIT_WHITELIST_SET_ROLE = keccak256("DEPOSIT_WHITELIST_SET_ROLE");
+    bytes32 internal constant DEPOSITOR_WHITELIST_ROLE   = keccak256("DEPOSITOR_WHITELIST_ROLE");
+    bytes32 internal constant IS_DEPOSIT_LIMIT_SET_ROLE  = keccak256("IS_DEPOSIT_LIMIT_SET_ROLE");
+    bytes32 internal constant DEPOSIT_LIMIT_SET_ROLE     = keccak256("DEPOSIT_LIMIT_SET_ROLE");
+
     address internal constant ETHEREUM_LEGACY_CONTROLLER_1  = 0x3048386E09c72C20FB268a37d2B630D7f2Ee9138;
     address internal constant ETHEREUM_LEGACY_CONTROLLER_2  = 0xB111E07c8B939b0Fe701710b365305F7F23B0edd;
     address internal constant AVALANCHE_LEGACY_CONTROLLER_1 = 0xEc4Cb675AF8C8665903025C2812d1234A1708bb6;
     address internal constant AVALANCHE_LEGACY_CONTROLLER_2 = 0x734266cE1E49b148eF633f2E0358382488064999;
+
+    address internal constant JTRSY_GROVE_BASIN_OWNER    = 0xA52dC9876aB4A9DB6dAfbb83410554086054d140;
+    address internal constant JTRSY_GROVE_BASIN_REDEEMER = 0xb6e8D3E47c4FC5606E6C24D097Dd1791885Ce05a;
+    address internal constant JTRSY_TOKEN_REDEEMER       = 0x7c5Ce1a1D50a6cb3Da97C9e202B3E7CD8e5b5b6c;
+    address internal constant BUIDL_GROVE_BASIN_OWNER    = 0xdB8C7c814E9780659B23478EF4Bda9032CC9Ff34;
+    address internal constant BUIDL_GROVE_BASIN_REDEEMER = 0x488F27168a19472c51f003fbC5b75B1ACc3B7b4c;
+    address internal constant BUIDL_TOKEN_REDEEMER       = 0x73414528187A4986E2Af5D551fD14871b723E506;
 
     function _roleTargets() internal view virtual override returns (address[] memory) {
         ChainId chain = ChainIdUtils.fromUint(block.chainid);
@@ -49,21 +67,24 @@ abstract contract RoleRegistry is CommonRoleTests {
     }
 
     function _roleTargetsEthereum() internal pure returns (address[] memory targets) {
-        targets = new address[](9);
+        targets = new address[](12);
 
-        targets[0] = Ethereum.ALM_PROXY;
-        targets[1] = Ethereum.ALM_RATE_LIMITS;
-        targets[2] = Ethereum.ALM_CONTROLLER;
-        targets[3] = Ethereum.PAU_PROXY;
-        targets[4] = Ethereum.PAU_RATE_LIMITS;
-        targets[5] = Ethereum.PAU_ACCESS_CONTROLS;
-        targets[6] = Ethereum.PAU_BEACON;
-        targets[7] = ETHEREUM_LEGACY_CONTROLLER_1;
-        targets[8] = ETHEREUM_LEGACY_CONTROLLER_2;
+        targets[0]  = Ethereum.ALM_PROXY;
+        targets[1]  = Ethereum.ALM_RATE_LIMITS;
+        targets[2]  = Ethereum.ALM_CONTROLLER;
+        targets[3]  = Ethereum.PAU_PROXY;
+        targets[4]  = Ethereum.PAU_RATE_LIMITS;
+        targets[5]  = Ethereum.PAU_ACCESS_CONTROLS;
+        targets[6]  = Ethereum.PAU_BEACON;
+        targets[7]  = ETHEREUM_LEGACY_CONTROLLER_1;
+        targets[8]  = ETHEREUM_LEGACY_CONTROLLER_2;
+        targets[9]  = Ethereum.JTRSY_GROVE_BASIN;
+        targets[10] = Ethereum.BUIDL_GROVE_BASIN;
+        targets[11] = Ethereum.STAKED_GROVE;
     }
 
     function _roleMembersEthereum() internal pure returns (RoleMember[] memory m) {
-        m = new RoleMember[](24);
+        m = new RoleMember[](41);
 
         m[0]  = RoleMember("ALM_PROXY ADMIN GROVE_PROXY",                               Ethereum.ALM_PROXY,           DEFAULT_ADMIN_ROLE, Ethereum.GROVE_PROXY);
         m[1]  = RoleMember("ALM_PROXY CONTROLLER ALM_CONTROLLER",                       Ethereum.ALM_PROXY,           CONTROLLER,         Ethereum.ALM_CONTROLLER);
@@ -89,6 +110,24 @@ abstract contract RoleRegistry is CommonRoleTests {
         m[21] = RoleMember("LEGACY_CONTROLLER_2 ADMIN GROVE_PROXY",                     ETHEREUM_LEGACY_CONTROLLER_2, DEFAULT_ADMIN_ROLE, Ethereum.GROVE_PROXY);
         m[22] = RoleMember("LEGACY_CONTROLLER_2 RELAYER ALM_RELAYER",                   ETHEREUM_LEGACY_CONTROLLER_2, RELAYER,            Ethereum.ALM_RELAYER);
         m[23] = RoleMember("LEGACY_CONTROLLER_2 FREEZER ALM_FREEZER",                   ETHEREUM_LEGACY_CONTROLLER_2, FREEZER,            Ethereum.ALM_FREEZER);
+
+        m[24] = RoleMember("JTRSY_GROVE_BASIN ADMIN JTRSY_GROVE_BASIN_OWNER",                       Ethereum.JTRSY_GROVE_BASIN, DEFAULT_ADMIN_ROLE,         JTRSY_GROVE_BASIN_OWNER);
+        m[25] = RoleMember("JTRSY_GROVE_BASIN MANAGER_ADMIN_ROLE GROVE_PROXY",                      Ethereum.JTRSY_GROVE_BASIN, MANAGER_ADMIN_ROLE,         Ethereum.GROVE_PROXY);
+        m[26] = RoleMember("JTRSY_GROVE_BASIN MANAGER_ROLE ALM_RELAYER",                            Ethereum.JTRSY_GROVE_BASIN, MANAGER_ROLE,               Ethereum.ALM_RELAYER);
+        m[27] = RoleMember("JTRSY_GROVE_BASIN PAUSER_ROLE ALM_FREEZER",                             Ethereum.JTRSY_GROVE_BASIN, PAUSER_ROLE,                Ethereum.ALM_FREEZER);
+        m[28] = RoleMember("JTRSY_GROVE_BASIN REDEEMER_ROLE JTRSY_GROVE_BASIN_REDEEMER",            Ethereum.JTRSY_GROVE_BASIN, REDEEMER_ROLE,              JTRSY_GROVE_BASIN_REDEEMER);
+        m[29] = RoleMember("JTRSY_GROVE_BASIN REDEEMER_CONTRACT_ROLE JTRSY_TOKEN_REDEEMER",         Ethereum.JTRSY_GROVE_BASIN, REDEEMER_CONTRACT_ROLE,     JTRSY_TOKEN_REDEEMER);
+        m[30] = RoleMember("BUIDL_GROVE_BASIN ADMIN BUIDL_GROVE_BASIN_OWNER",                       Ethereum.BUIDL_GROVE_BASIN, DEFAULT_ADMIN_ROLE,         BUIDL_GROVE_BASIN_OWNER);
+        m[31] = RoleMember("BUIDL_GROVE_BASIN MANAGER_ADMIN_ROLE GROVE_PROXY",                      Ethereum.BUIDL_GROVE_BASIN, MANAGER_ADMIN_ROLE,         Ethereum.GROVE_PROXY);
+        m[32] = RoleMember("BUIDL_GROVE_BASIN MANAGER_ROLE ALM_RELAYER",                            Ethereum.BUIDL_GROVE_BASIN, MANAGER_ROLE,               Ethereum.ALM_RELAYER);
+        m[33] = RoleMember("BUIDL_GROVE_BASIN PAUSER_ROLE ALM_FREEZER",                             Ethereum.BUIDL_GROVE_BASIN, PAUSER_ROLE,                Ethereum.ALM_FREEZER);
+        m[34] = RoleMember("BUIDL_GROVE_BASIN REDEEMER_ROLE BUIDL_GROVE_BASIN_REDEEMER",            Ethereum.BUIDL_GROVE_BASIN, REDEEMER_ROLE,              BUIDL_GROVE_BASIN_REDEEMER);
+        m[35] = RoleMember("BUIDL_GROVE_BASIN REDEEMER_CONTRACT_ROLE BUIDL_TOKEN_REDEEMER",         Ethereum.BUIDL_GROVE_BASIN, REDEEMER_CONTRACT_ROLE,     BUIDL_TOKEN_REDEEMER);
+        m[36] = RoleMember("STAKED_GROVE ADMIN GROVE_PROXY",                                        Ethereum.STAKED_GROVE,      DEFAULT_ADMIN_ROLE,         Ethereum.GROVE_PROXY);
+        m[37] = RoleMember("STAKED_GROVE DEPOSIT_WHITELIST_SET_ROLE GROVE_PROXY",                   Ethereum.STAKED_GROVE,      DEPOSIT_WHITELIST_SET_ROLE, Ethereum.GROVE_PROXY);
+        m[38] = RoleMember("STAKED_GROVE DEPOSITOR_WHITELIST_ROLE GROVE_PROXY",                     Ethereum.STAKED_GROVE,      DEPOSITOR_WHITELIST_ROLE,   Ethereum.GROVE_PROXY);
+        m[39] = RoleMember("STAKED_GROVE IS_DEPOSIT_LIMIT_SET_ROLE GROVE_PROXY",                    Ethereum.STAKED_GROVE,      IS_DEPOSIT_LIMIT_SET_ROLE,  Ethereum.GROVE_PROXY);
+        m[40] = RoleMember("STAKED_GROVE DEPOSIT_LIMIT_SET_ROLE GROVE_PROXY",                       Ethereum.STAKED_GROVE,      DEPOSIT_LIMIT_SET_ROLE,     Ethereum.GROVE_PROXY);
     }
 
     function _roleTargetsAvalanche() internal pure returns (address[] memory targets) {
