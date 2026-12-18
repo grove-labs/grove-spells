@@ -2,6 +2,7 @@
 pragma solidity ^0.8.0;
 
 import { console } from "forge-std/console.sol";
+import { Test }    from "forge-std/Test.sol";
 import { VmSafe }  from "forge-std/Vm.sol";
 
 import { IAccessControl } from "openzeppelin-contracts/contracts/access/IAccessControl.sol";
@@ -166,76 +167,10 @@ library RoleTestHelpers {
 
 }
 
-abstract contract CommonRoleTests is CommonPauTestBase {
-
-    function _roleTargets() internal view virtual returns (address[] memory);
-    function _roleMembers() internal view virtual returns (RoleMember[] memory);
-    function _roleChanges() internal view virtual returns (RoleChange[] memory);
-
-    function _roleDelta() internal view virtual returns (RoleRegistryDelta memory delta) {}
+abstract contract RoleChecks is Test {
 
     function _expectedRoleAdmin(address, bytes32) internal view virtual returns (bytes32) {
         return bytes32(0);
-    }
-
-    function test_ETHEREUM_RolesRegistered() public onChain(ChainIdUtils.Ethereum()) {
-        _testRolesPrePost();
-    }
-
-    function test_AVALANCHE_RolesRegistered() public onChain(ChainIdUtils.Avalanche()) {
-        _testRolesPrePost();
-    }
-
-    function test_BASE_RolesRegistered() public onChain(ChainIdUtils.Base()) {
-        _testRolesPrePost();
-    }
-
-    function test_PLUME_RolesRegistered() public onChain(ChainIdUtils.Plume()) {
-        _testRolesPrePost();
-    }
-
-    function test_ROBINHOOD_RolesRegistered() public onChain(ChainIdUtils.Robinhood()) {
-        _testRolesPrePost();
-    }
-
-    function _testRolesPrePost() internal {
-        ChainId chain = ChainIdUtils.fromUint(block.chainid);
-
-        address[]    memory targets = _roleTargets();
-        RoleMember[] memory base    = RoleTestHelpers.applyChanges(_roleMembers(), _roleChanges(), block.number);
-
-        VmSafe.EthGetLogs[][] memory onChainLogs = new VmSafe.EthGetLogs[][](targets.length);
-
-        for (uint256 i; i < targets.length; ++i) {
-            onChainLogs[i] = EventReplay.fetchLogs(targets[i], RoleTestHelpers.topics(), 0);
-        }
-
-        _checkRoles("pre-execution", base, _liveRoles(_registeredTargets(targets, base), onChainLogs, chain, targets));
-
-        executeAllPayloadsAndBridges();
-
-        RoleMember[] memory expected = RoleTestHelpers.applyDelta(base, _roleDelta());
-
-        _checkRoles("post-execution", expected, _liveRoles(targets, onChainLogs, chain, targets));
-    }
-
-    function _liveRoles(
-        address[]             memory checked,
-        VmSafe.EthGetLogs[][] memory onChainLogs,
-        ChainId                      chain,
-        address[]             memory targets
-    ) internal view returns (RoleMember[] memory live) {
-        live = new RoleMember[](0);
-
-        for (uint256 i; i < targets.length; ++i) {
-            if (!_containsAddress(checked, targets[i])) continue;
-
-            live = RoleTestHelpers.replay(
-                live,
-                targets[i],
-                EventReplay.merge(onChainLogs[i], executionLogs[chain], targets[i], RoleTestHelpers.topics())
-            );
-        }
     }
 
     function _registeredTargets(address[] memory targets, RoleMember[] memory members)
@@ -302,6 +237,76 @@ abstract contract CommonRoleTests is CommonPauTestBase {
 
         assertEq(live.length, 0, "CommonRoleTests/roles-not-registered");
         assertEq(notLive,     0, "CommonRoleTests/registered-roles-not-live");
+    }
+
+}
+
+abstract contract CommonRoleTests is CommonPauTestBase, RoleChecks {
+
+    function _roleTargets() internal view virtual returns (address[] memory);
+    function _roleMembers() internal view virtual returns (RoleMember[] memory);
+    function _roleChanges() internal view virtual returns (RoleChange[] memory);
+
+    function _roleDelta() internal view virtual returns (RoleRegistryDelta memory delta) {}
+
+    function test_ETHEREUM_RolesRegistered() public onChain(ChainIdUtils.Ethereum()) {
+        _testRolesPrePost();
+    }
+
+    function test_AVALANCHE_RolesRegistered() public onChain(ChainIdUtils.Avalanche()) {
+        _testRolesPrePost();
+    }
+
+    function test_BASE_RolesRegistered() public onChain(ChainIdUtils.Base()) {
+        _testRolesPrePost();
+    }
+
+    function test_PLUME_RolesRegistered() public onChain(ChainIdUtils.Plume()) {
+        _testRolesPrePost();
+    }
+
+    function test_ROBINHOOD_RolesRegistered() public onChain(ChainIdUtils.Robinhood()) {
+        _testRolesPrePost();
+    }
+
+    function _testRolesPrePost() internal {
+        ChainId chain = ChainIdUtils.fromUint(block.chainid);
+
+        address[]    memory targets = _roleTargets();
+        RoleMember[] memory base    = RoleTestHelpers.applyChanges(_roleMembers(), _roleChanges(), block.number);
+
+        VmSafe.EthGetLogs[][] memory onChainLogs = new VmSafe.EthGetLogs[][](targets.length);
+
+        for (uint256 i; i < targets.length; ++i) {
+            onChainLogs[i] = EventReplay.fetchLogs(targets[i], RoleTestHelpers.topics(), 0);
+        }
+
+        _checkRoles("pre-execution", base, _liveRoles(_registeredTargets(targets, base), onChainLogs, chain, targets));
+
+        executeAllPayloadsAndBridges();
+
+        RoleMember[] memory expected = RoleTestHelpers.applyDelta(base, _roleDelta());
+
+        _checkRoles("post-execution", expected, _liveRoles(targets, onChainLogs, chain, targets));
+    }
+
+    function _liveRoles(
+        address[]             memory checked,
+        VmSafe.EthGetLogs[][] memory onChainLogs,
+        ChainId                      chain,
+        address[]             memory targets
+    ) internal view returns (RoleMember[] memory live) {
+        live = new RoleMember[](0);
+
+        for (uint256 i; i < targets.length; ++i) {
+            if (!_containsAddress(checked, targets[i])) continue;
+
+            live = RoleTestHelpers.replay(
+                live,
+                targets[i],
+                EventReplay.merge(onChainLogs[i], executionLogs[chain], targets[i], RoleTestHelpers.topics())
+            );
+        }
     }
 
     function _containsAddress(address[] memory values, address value) private pure returns (bool) {
