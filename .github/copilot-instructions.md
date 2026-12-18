@@ -26,10 +26,15 @@ the highest-value finding is a mismatch between the description, the payload, an
     join the matching per-chain array, `removedKeys` leave their entries, and an entry left with
     no keys is deleted. A role delta is folded into `src/test-harness/RoleRegistry.sol` the same
     way: `granted` members join the matching `_roleMembers<Chain>()` array, `revoked` members
-    leave it, and a new target joins `_roleTargets<Chain>()`. A delta left unfolded, or folded
+    leave it, and a new target joins `_roleTargets<Chain>()`. A `_expectedRoleAdmin` override in
+    the spell test is folded into the registry's override. A delta left unfolded, or folded
     only partly, is a finding.
   - **Infra PR**: changes to `src/libraries/`, `src/test-harness/`, CI, or docs. Review as
-    ordinary Solidity/Foundry code; this is where deeper analysis pays off.
+    ordinary Solidity/Foundry code; this is where deeper analysis pays off. A role granted or
+    revoked on chain outside a spell (for example the freezer's `removeRelayer`) is recorded in
+    one: the `RoleRegistry.sol` members are updated and a `RoleChange` with the block of the
+    event is added to `_roleChanges()`. Updating the members without the dated entry breaks
+    every spell test forked before that block, and is a finding.
 
 ## What to check in a spell PR
 
@@ -75,8 +80,11 @@ the highest-value finding is a mismatch between the description, the payload, an
     `revokeRole`, or a helper such as a controller init library that does so) needs a matching
     `_roleDelta()` override in the spell test: new members in `granted`, removed members in
     `revoked`, each as `(target, role, account)`. A spell that adds a role contract, such as a
-    new controller, also overrides `_roleTargets()` with the new address. A spell PR does not
-    edit `RoleRegistry.sol`.
+    new controller, also overrides `_roleTargets()` with the new address. The gate also checks
+    `getRoleAdmin` for every registered role against `_expectedRoleAdmin(target, role)`
+    (`DEFAULT_ADMIN_ROLE` unless the registry says otherwise, as for the basins), so a payload
+    that calls `setRoleAdmin`, or adds a target whose roles have other admins, needs a matching
+    `_expectedRoleAdmin` override in the spell test. A spell PR does not edit `RoleRegistry.sol`.
 12. **Dependency pins.** Any change to a `lib/` submodule needs a matching `foundry.lock` entry in
     the same commit, pinned to a specific commit, and a row in the body's "Dependencies Updated"
     table when the spell itself introduces the dependency.
