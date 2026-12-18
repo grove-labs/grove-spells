@@ -42,13 +42,24 @@ library EventReplay {
                 etherscanUrl(block.chainid, emitter, topic0, fromBlock, toBlock, ETHERSCAN_PAGE_SIZE)
             );
 
-            (logs, done, fromBlock) = appendPage(logs, page, ETHERSCAN_PAGE_SIZE);
+            (logs, done, fromBlock) = appendPage(logs, page, ETHERSCAN_PAGE_SIZE, fromBlock);
         }
     }
 
-    function appendPage(VmSafe.EthGetLogs[] memory logs, VmSafe.EthGetLogs[] memory page, uint256 pageSize)
-        internal pure returns (VmSafe.EthGetLogs[] memory joined, bool done, uint256 nextFromBlock)
-    {
+    function appendPage(
+        VmSafe.EthGetLogs[] memory logs,
+        VmSafe.EthGetLogs[] memory page,
+        uint256                    pageSize,
+        uint256                    fromBlock
+    ) internal pure returns (VmSafe.EthGetLogs[] memory joined, bool done, uint256 nextFromBlock) {
+        if (fromBlock > 0 && logs.length > 0) {
+            require(page.length > 0 && page[0].blockNumber == fromBlock, "EventReplay/etherscan-restart-mismatch");
+        }
+
+        for (uint256 i = 1; i < page.length; ++i) {
+            require(page[i].blockNumber >= page[i - 1].blockNumber, "EventReplay/etherscan-page-unordered");
+        }
+
         if (page.length < pageSize) return (_concat(logs, page, page.length), true, 0);
 
         nextFromBlock = page[page.length - 1].blockNumber;

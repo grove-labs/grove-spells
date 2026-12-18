@@ -120,7 +120,7 @@ contract EventReplayTest is Test {
         page[0] = _log(5, "a");
         page[1] = _log(6, "b");
 
-        ( VmSafe.EthGetLogs[] memory logs, bool done, ) = EventReplay.appendPage(_logs1(_log(4, "z")), page, 3);
+        ( VmSafe.EthGetLogs[] memory logs, bool done, ) = EventReplay.appendPage(_logs1(_log(4, "z")), page, 3, 0);
 
         assertTrue(done);
         assertEq(logs.length, 3);
@@ -135,7 +135,7 @@ contract EventReplayTest is Test {
         page[2] = _log(7, "c");
 
         ( VmSafe.EthGetLogs[] memory logs, bool done, uint256 nextFromBlock ) =
-            EventReplay.appendPage(new VmSafe.EthGetLogs[](0), page, 3);
+            EventReplay.appendPage(new VmSafe.EthGetLogs[](0), page, 3, 0);
 
         assertFalse(done);
         assertEq(nextFromBlock, 7);
@@ -146,7 +146,7 @@ contract EventReplayTest is Test {
         next[0] = _log(7, "b");
         next[1] = _log(7, "c");
 
-        ( logs, done, ) = EventReplay.appendPage(logs, next, 3);
+        ( logs, done, ) = EventReplay.appendPage(logs, next, 3, nextFromBlock);
 
         assertTrue(done);
         assertEq(logs.length, 3);
@@ -161,7 +161,51 @@ contract EventReplayTest is Test {
         page[1] = _log(7, "b");
 
         vm.expectRevert(bytes("EventReplay/etherscan-page-within-one-block"));
-        this.appendPage(new VmSafe.EthGetLogs[](0), page, 2);
+        this.appendPage(new VmSafe.EthGetLogs[](0), page, 2, 0);
+    }
+
+    function test_appendEmptyRestartPageReverts() public {
+        vm.expectRevert(bytes("EventReplay/etherscan-restart-mismatch"));
+        this.appendPage(_logs1(_log(5, "a")), new VmSafe.EthGetLogs[](0), 3, 7);
+    }
+
+    function test_appendRestartPageAfterRestartBlockReverts() public {
+        VmSafe.EthGetLogs[] memory page = new VmSafe.EthGetLogs[](2);
+        page[0] = _log(8, "b");
+        page[1] = _log(9, "c");
+
+        vm.expectRevert(bytes("EventReplay/etherscan-restart-mismatch"));
+        this.appendPage(_logs1(_log(5, "a")), page, 3, 7);
+    }
+
+    function test_appendFirstPageMayStartAfterFromBlock() public pure {
+        VmSafe.EthGetLogs[] memory page = new VmSafe.EthGetLogs[](1);
+        page[0] = _log(9, "a");
+
+        ( VmSafe.EthGetLogs[] memory logs, bool done, ) =
+            EventReplay.appendPage(new VmSafe.EthGetLogs[](0), page, 3, 7);
+
+        assertTrue(done);
+        assertEq(logs.length, 1);
+    }
+
+    function test_appendUnorderedPartialPageReverts() public {
+        VmSafe.EthGetLogs[] memory page = new VmSafe.EthGetLogs[](2);
+        page[0] = _log(7, "a");
+        page[1] = _log(6, "b");
+
+        vm.expectRevert(bytes("EventReplay/etherscan-page-unordered"));
+        this.appendPage(new VmSafe.EthGetLogs[](0), page, 3, 0);
+    }
+
+    function test_appendUnorderedFullPageReverts() public {
+        VmSafe.EthGetLogs[] memory page = new VmSafe.EthGetLogs[](3);
+        page[0] = _log(5, "a");
+        page[1] = _log(8, "b");
+        page[2] = _log(7, "c");
+
+        vm.expectRevert(bytes("EventReplay/etherscan-page-unordered"));
+        this.appendPage(new VmSafe.EthGetLogs[](0), page, 3, 0);
     }
 
     function test_fetchLogsFromBlockOnRpcChain() public {
@@ -198,10 +242,13 @@ contract EventReplayTest is Test {
         }
     }
 
-    function appendPage(VmSafe.EthGetLogs[] memory logs, VmSafe.EthGetLogs[] memory page, uint256 pageSize)
-        external pure returns (VmSafe.EthGetLogs[] memory, bool, uint256)
-    {
-        return EventReplay.appendPage(logs, page, pageSize);
+    function appendPage(
+        VmSafe.EthGetLogs[] memory logs,
+        VmSafe.EthGetLogs[] memory page,
+        uint256                    pageSize,
+        uint256                    fromBlock
+    ) external pure returns (VmSafe.EthGetLogs[] memory, bool, uint256) {
+        return EventReplay.appendPage(logs, page, pageSize, fromBlock);
     }
 
     function _captured(address emitter, bytes32 topic0, bytes memory data)
