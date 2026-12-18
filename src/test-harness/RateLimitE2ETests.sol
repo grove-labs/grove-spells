@@ -178,22 +178,28 @@ abstract contract RateLimitE2ETests is RateLimitRegistry {
 
         uint256 amount = E2E_UNITS * 10 ** asset.decimals();
 
-        deal2(address(asset), address(ctx.proxy), amount);
-
         vm.prank(ctx.relayer);
         vm.expectRevert("RateLimits/zero-maxAmount");
         MainnetController(ctx.controller).depositERC4626(address(vault), amount);
 
-        uint256 exitAmount = vault.convertToAssets(vault.balanceOf(address(ctx.proxy)));
+        if (vault.convertToAssets(vault.balanceOf(address(ctx.proxy))) == 0) {
+            if (asset.balanceOf(address(ctx.proxy)) < amount) {
+                deal2(address(asset), address(ctx.proxy), amount);
+            }
+
+            vm.startPrank(address(ctx.proxy));
+            asset.approve(address(vault), amount);
+            vault.deposit(amount, address(ctx.proxy));
+            vm.stopPrank();
+        }
+
+        uint256 exitAmount  = vault.convertToAssets(vault.balanceOf(address(ctx.proxy)));
         uint256 maxWithdraw = vault.maxWithdraw(address(ctx.proxy));
 
-        if (exitAmount > amount)      exitAmount = amount;
-        if (exitAmount > maxWithdraw) exitAmount = maxWithdraw;
+        if (exitAmount > amount)                         exitAmount = amount;
+        if (exitAmount > maxWithdraw && maxWithdraw > 0) exitAmount = maxWithdraw;
 
-        if (exitAmount == 0) {
-            console.log("E2E exit-only, nothing to withdraw:", integration.label);
-            return;
-        }
+        require(exitAmount > 0, string(abi.encodePacked("nothing to withdraw ", integration.label)));
 
         uint256 assetsBefore = asset.balanceOf(address(ctx.proxy));
 
@@ -205,6 +211,8 @@ abstract contract RateLimitE2ETests is RateLimitRegistry {
             assetsBefore + exitAmount,
             string(abi.encodePacked("assets not returned ", integration.label))
         );
+
+        console.log("E2E exit-only, withdrew:", integration.label, exitAmount);
     }
 
     /// @dev Morpho Vault V2 reports a zero maxDeposit even with room, so zero means unknown.
