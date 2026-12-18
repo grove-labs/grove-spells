@@ -97,8 +97,6 @@ abstract contract SpellRunner is Test {
 
         string memory timestampString = isoToUnix(date);
         string memory urlBase         = "https://api.etherscan.io/v2/api?";
-        string memory apiKeyEnv       = "ETHERSCAN_API_KEY";
-        string memory apiKey          = vm.envString(apiKeyEnv);
 
         uint256 timestamp = vm.parseUint(timestampString);
 
@@ -117,21 +115,12 @@ abstract contract SpellRunner is Test {
                     "chainid=", chainId,
                     "&module=block",
                     "&action=getblocknobytime",
-                    "&timestamp=", timestampString,
-                    "&closest=after",
-                    "&apikey=", apiKey
+                    "&timestamp=", vm.toString(timestamp),
+                    "&closest=after"
                 )
             );
 
-            string[] memory curlCmd = new string[](8);
-            curlCmd[0] = "curl";
-            curlCmd[1] = "-s";
-            curlCmd[2] = "--request";
-            curlCmd[3] = "GET";
-            curlCmd[4] = "--url";
-            curlCmd[5] = url;
-            curlCmd[6] = "--header";
-            curlCmd[7] = "accept: application/json";
+            string[] memory curlCmd = _etherscanCurl(url);
 
             string memory response;
             bool statusOk;
@@ -260,6 +249,19 @@ abstract contract SpellRunner is Test {
     function _writeBlockCache(ChainId chainId, uint256 timestamp, uint256 blockNumber) private {
         vm.createDir(BLOCK_CACHE_DIR, true);
         vm.writeFile(_blockCachePath(chainId, timestamp), vm.toString(blockNumber));
+    }
+
+    function _etherscanCurl(string memory url) internal view returns (string[] memory cmd) {
+        require(vm.envExists("ETHERSCAN_API_KEY"), "SpellRunner/missing-etherscan-api-key");
+
+        cmd = new string[](3);
+        cmd[0] = "bash";
+        cmd[1] = "-c";
+        cmd[2] = string.concat(
+            "curl -s --request GET --header 'accept: application/json' --url '",
+            url,
+            "&apikey='\"$ETHERSCAN_API_KEY\""
+        );
     }
 
     function isoToUnix(string memory iso) internal returns (string memory) {

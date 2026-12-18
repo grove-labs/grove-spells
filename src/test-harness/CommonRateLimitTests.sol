@@ -401,20 +401,11 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
                 "&address=", vm.toString(rateLimits),
                 "&topic0=", vm.toString(RATE_LIMIT_DATA_SET),
                 "&page=", vm.toString(page),
-                "&offset=", vm.toString(ETHERSCAN_PAGE_SIZE),
-                "&apikey=", vm.envString("ETHERSCAN_API_KEY")
+                "&offset=", vm.toString(ETHERSCAN_PAGE_SIZE)
             )
         );
 
-        string[] memory curlCmd = new string[](8);
-        curlCmd[0] = "curl";
-        curlCmd[1] = "-s";
-        curlCmd[2] = "--request";
-        curlCmd[3] = "GET";
-        curlCmd[4] = "--url";
-        curlCmd[5] = url;
-        curlCmd[6] = "--header";
-        curlCmd[7] = "accept: application/json";
+        string[] memory curlCmd = _etherscanCurl(url);
 
         string memory response;
         bool          statusOk;
