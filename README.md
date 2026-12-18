@@ -117,6 +117,7 @@ A key zeroed on chain outside a spell leaves its entry and goes into the registr
 
 - Every `RoleGranted` and `RoleRevoked` event of each target is replayed in block and log order up to the fork block, then the events the payloads emitted on that chain. A grant adds a member and a revoke removes it.
 - The live members and the registry must match in both directions. A live member missing from the registry fails with `roles-not-registered`, and a registered member that is no longer live fails with `registered-roles-not-live`. Each member is also checked with `hasRole`, so a gap in the replay fails on its own.
+- The admin of every registered role (`getRoleAdmin`) must equal `_expectedRoleAdmin(target, role)`, or the gate fails with `unexpected-role-admin`. The default is `DEFAULT_ADMIN_ROLE`; `RoleRegistry` returns `MANAGER_ADMIN_ROLE` for every basin role other than `DEFAULT_ADMIN_ROLE` and `MANAGER_ADMIN_ROLE` itself. A spell that calls `setRoleAdmin`, or adds a target whose roles have other admins, overrides `_expectedRoleAdmin` in its test.
 - Before execution, a target that has no registered member is not checked. That is how a spell adds a new role contract, such as a new controller, whose deployment roles exist before the spell runs.
 
 A spell that grants or revokes roles declares the change in its test, dispatching on `block.chainid`:

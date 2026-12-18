@@ -137,6 +137,10 @@ abstract contract CommonRoleTests is CommonPauTestBase {
 
     function _roleDelta() internal view virtual returns (RoleRegistryDelta memory delta) {}
 
+    function _expectedRoleAdmin(address, bytes32) internal view virtual returns (bytes32) {
+        return bytes32(0);
+    }
+
     function test_ETHEREUM_RolesRegistered() public onChain(ChainIdUtils.Ethereum()) {
         _testRolesPrePost();
     }
@@ -228,6 +232,11 @@ abstract contract CommonRoleTests is CommonPauTestBase {
                 IAccessControl(member.target).hasRole(member.role, member.account) ==
                     RoleTestHelpers.contains(live, member.target, member.role, member.account),
                 string(abi.encodePacked("CommonRoleTests/replay-disagrees-with-hasRole ", member.label))
+            );
+
+            require(
+                IAccessControl(member.target).getRoleAdmin(member.role) == _expectedRoleAdmin(member.target, member.role),
+                string(abi.encodePacked("CommonRoleTests/unexpected-role-admin ", member.label))
             );
 
             if (!RoleTestHelpers.contains(live, member.target, member.role, member.account)) {

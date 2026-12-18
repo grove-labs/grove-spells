@@ -66,6 +66,15 @@ abstract contract RoleRegistry is CommonRoleTests {
         revert("RoleRegistry/no-role-members-for-chain");
     }
 
+    function _expectedRoleAdmin(address target, bytes32 role) internal view virtual override returns (bytes32) {
+        bool basin = ChainIdUtils.fromUint(block.chainid) == ChainIdUtils.Ethereum() &&
+            (target == Ethereum.JTRSY_GROVE_BASIN || target == Ethereum.BUIDL_GROVE_BASIN);
+
+        if (basin && role != DEFAULT_ADMIN_ROLE && role != MANAGER_ADMIN_ROLE) return MANAGER_ADMIN_ROLE;
+
+        return super._expectedRoleAdmin(target, role);
+    }
+
     function _roleTargetsEthereum() internal pure returns (address[] memory targets) {
         targets = new address[](12);
 
