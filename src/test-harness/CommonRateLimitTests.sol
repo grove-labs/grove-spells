@@ -152,6 +152,20 @@ library RateLimitTestHelpers {
         return live;
     }
 
+    function dropReonboarded(RetiredRateLimit[] memory retired, RateLimitIntegration[] memory added)
+        internal pure returns (RetiredRateLimit[] memory result)
+    {
+        result = new RetiredRateLimit[](retired.length);
+
+        uint256 count;
+
+        for (uint256 i; i < retired.length; ++i) {
+            if (!registers(added, retired[i].key)) result[count++] = retired[i];
+        }
+
+        assembly ("memory-safe") { mstore(result, count) }
+    }
+
     function registers(RateLimitIntegration[] memory integrations, bytes32 key) internal pure returns (bool) {
         if (key == bytes32(0)) return false;
 
@@ -292,15 +306,15 @@ abstract contract CommonRateLimitTests is CommonALMTestBase, CommonPauTestBase {
 
         executeAllPayloadsAndBridges();
 
-        RateLimitIntegration[] memory expected = RateLimitTestHelpers.applyDelta(
-            base,
-            pau ? _pauRateLimitDelta() : _almRateLimitDelta()
-        );
+        RateLimitRegistryDelta memory delta = pau ? _pauRateLimitDelta() : _almRateLimitDelta();
+
+        base    = RateLimitTestHelpers.applyDelta(base, delta);
+        retired = RateLimitTestHelpers.dropReonboarded(retired, delta.added);
 
         _testRateLimits(
             "post-execution",
             rateLimits,
-            expected,
+            base,
             RateLimitTestHelpers.applyRetired(_liveRateLimitKeys(onChainLogs, chain, rateLimits), retired, forkBlock)
         );
     }
