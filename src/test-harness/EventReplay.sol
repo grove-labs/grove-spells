@@ -142,15 +142,7 @@ library EventReplay {
     }
 
     function _fetchEtherscanPage(string memory url) private returns (VmSafe.EthGetLogs[] memory) {
-        string[] memory curlCmd = new string[](8);
-        curlCmd[0] = "curl";
-        curlCmd[1] = "-s";
-        curlCmd[2] = "--request";
-        curlCmd[3] = "GET";
-        curlCmd[4] = "--url";
-        curlCmd[5] = string(abi.encodePacked(url, "&apikey=", VM.envString("ETHERSCAN_API_KEY")));
-        curlCmd[6] = "--header";
-        curlCmd[7] = "accept: application/json";
+        string[] memory curlCmd = _etherscanCurl(url);
 
         string memory response;
         bool          statusOk;
@@ -181,6 +173,19 @@ library EventReplay {
         );
 
         return parseEtherscanLogs(response);
+    }
+
+    function _etherscanCurl(string memory url) private view returns (string[] memory cmd) {
+        require(VM.envExists("ETHERSCAN_API_KEY"), "EventReplay/missing-etherscan-api-key");
+
+        cmd = new string[](3);
+        cmd[0] = "bash";
+        cmd[1] = "-c";
+        cmd[2] = string.concat(
+            "curl -s --request GET --header 'accept: application/json' --url '",
+            url,
+            "&apikey='\"$ETHERSCAN_API_KEY\""
+        );
     }
 
     function _isNoRecords(string memory response) private pure returns (bool) {
