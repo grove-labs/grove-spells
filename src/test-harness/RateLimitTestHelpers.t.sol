@@ -155,6 +155,35 @@ contract RateLimitTestHelpersTest is Test {
         this.applyRetired(live, _retired(), 100);
     }
 
+    function test_reonboardedRetiredKeyPassesPostExecution() public pure {
+        RateLimitIntegration[] memory added = new RateLimitIntegration[](1);
+        added[0] = _integration("R", keccak256("R"), bytes32(0));
+
+        bytes32[] memory live = RateLimitTestHelpers.replay(_retireThenReonboardLogs());
+
+        bytes32[] memory result = RateLimitTestHelpers.applyRetired(
+            live,
+            RateLimitTestHelpers.dropReonboarded(_retired(), added),
+            100
+        );
+
+        assertEq(result.length, 2);
+        assertEq(result[0], keccak256("A"));
+        assertEq(result[1], keccak256("R"));
+    }
+
+    function test_retiredKeyNotInDeltaStillFailsPostExecution() public {
+        RateLimitIntegration[] memory added = new RateLimitIntegration[](1);
+        added[0] = _integration("C", keccak256("C-entry"), bytes32(0));
+
+        bytes32[] memory live = RateLimitTestHelpers.replay(_retireThenReonboardLogs());
+
+        RetiredRateLimit[] memory retired = RateLimitTestHelpers.dropReonboarded(_retired(), added);
+
+        vm.expectRevert(bytes("CommonRateLimitTests/retired-rate-limit-still-live R"));
+        this.applyRetired(live, retired, 100);
+    }
+
     function applyDelta(RateLimitIntegration[] memory base, RateLimitRegistryDelta memory delta)
         external pure returns (RateLimitIntegration[] memory)
     {
@@ -165,6 +194,14 @@ contract RateLimitTestHelpersTest is Test {
         external pure returns (bytes32[] memory)
     {
         return RateLimitTestHelpers.applyRetired(live, retired, forkBlock);
+    }
+
+    function _retireThenReonboardLogs() private pure returns (VmSafe.EthGetLogs[] memory logs) {
+        logs = new VmSafe.EthGetLogs[](4);
+        logs[0] = _rateLimitLog(keccak256("A"), 100);
+        logs[1] = _rateLimitLog(keccak256("R"), 100);
+        logs[2] = _rateLimitLog(keccak256("R"), 0);
+        logs[3] = _rateLimitLog(keccak256("R"), 500);
     }
 
     function _retired() private pure returns (RetiredRateLimit[] memory retired) {

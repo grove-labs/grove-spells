@@ -75,13 +75,24 @@ library EventReplay {
                 etherscanUrl(block.chainid, emitter, topic0, fromBlock, toBlock, ETHERSCAN_PAGE_SIZE)
             );
 
-            (logs, done, fromBlock) = appendPage(logs, page, ETHERSCAN_PAGE_SIZE);
+            (logs, done, fromBlock) = appendPage(logs, page, ETHERSCAN_PAGE_SIZE, fromBlock);
         }
     }
 
-    function appendPage(VmSafe.EthGetLogs[] memory logs, VmSafe.EthGetLogs[] memory page, uint256 pageSize)
-        internal pure returns (VmSafe.EthGetLogs[] memory joined, bool done, uint256 nextFromBlock)
-    {
+    function appendPage(
+        VmSafe.EthGetLogs[] memory logs,
+        VmSafe.EthGetLogs[] memory page,
+        uint256                    pageSize,
+        uint256                    fromBlock
+    ) internal pure returns (VmSafe.EthGetLogs[] memory joined, bool done, uint256 nextFromBlock) {
+        if (fromBlock > 0 && logs.length > 0) {
+            require(page.length > 0 && page[0].blockNumber == fromBlock, "EventReplay/etherscan-restart-mismatch");
+        }
+
+        for (uint256 i = 1; i < page.length; ++i) {
+            require(page[i].blockNumber >= page[i - 1].blockNumber, "EventReplay/etherscan-page-unordered");
+        }
+
         if (page.length < pageSize) return (_concat(logs, page, page.length), true, 0);
 
         nextFromBlock = page[page.length - 1].blockNumber;
@@ -202,15 +213,7 @@ library EventReplay {
     }
 
     function _fetchEtherscanPage(string memory url) private returns (VmSafe.EthGetLogs[] memory) {
-        string[] memory curlCmd = new string[](8);
-        curlCmd[0] = "curl";
-        curlCmd[1] = "-s";
-        curlCmd[2] = "--request";
-        curlCmd[3] = "GET";
-        curlCmd[4] = "--url";
-        curlCmd[5] = string(abi.encodePacked(url, "&apikey=", VM.envString("ETHERSCAN_API_KEY")));
-        curlCmd[6] = "--header";
-        curlCmd[7] = "accept: application/json";
+        string[] memory curlCmd = _etherscanCurl(url);
 
         string memory response;
         bool          statusOk;
@@ -241,6 +244,19 @@ library EventReplay {
         );
 
         return parseEtherscanLogs(response);
+    }
+
+    function _etherscanCurl(string memory url) private view returns (string[] memory cmd) {
+        require(VM.envExists("ETHERSCAN_API_KEY"), "EventReplay/missing-etherscan-api-key");
+
+        cmd = new string[](3);
+        cmd[0] = "bash";
+        cmd[1] = "-c";
+        cmd[2] = string.concat(
+            "curl -s --request GET --header 'accept: application/json' --url '",
+            url,
+            "&apikey='\"$ETHERSCAN_API_KEY\""
+        );
     }
 
     function _isNoRecords(string memory response) private pure returns (bool) {

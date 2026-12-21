@@ -11,10 +11,6 @@ import { ChainId, ChainIdUtils } from "src/libraries/helpers/ChainId.sol";
 
 import { Category, CommonRateLimitTests, RateLimitIntegration, RetiredRateLimit } from "./CommonRateLimitTests.sol";
 
-/// @dev Every rate limit key Grove has onboarded, mapped back to the integration it
-/// governs. Keys are hashes and cannot be reversed, so this mapping is maintained by hand
-/// and kept honest by the coverage assertion: a key that is live on chain but missing here
-/// fails the suite.
 abstract contract RateLimitRegistry is CommonRateLimitTests {
 
     function _almIntegrations() internal view override returns (RateLimitIntegration[] memory) {
@@ -735,9 +731,7 @@ abstract contract RateLimitRegistry is CommonRateLimitTests {
             extraData   : ""
         });
 
-        // The PAU UniV3 module keys a pool-wide limit on the pool alone, in 18 decimals
-        // across both tokens, next to the per-token limits the ALM controller also uses.
-        // Swap has no pool-wide key.
+        // PAU pool-wide UniV3 key, in 18 decimals; swap has none.
         ints[6] = RateLimitIntegration({
             label       : "UniswapV3-UNISWAP_V3_AUSD_USDC",
             category    : Category.UNISWAP_V3,
