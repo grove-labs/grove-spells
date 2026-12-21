@@ -56,6 +56,8 @@ jobs:
           MAINNET_RPC_URL: ${{secrets.MAINNET_RPC_URL}}
           PLUME_RPC_URL: ${{secrets.PLUME_RPC_URL}}
           ROBINHOOD_RPC_URL: ${{secrets.ROBINHOOD_RPC_URL}}
+          BASE_RPC_URL: ${{secrets.BASE_RPC_URL}}
+          AVALANCHE_RPC_URL: ${{secrets.AVALANCHE_RPC_URL}}
         run: |
           forge test -vvv
         id: test

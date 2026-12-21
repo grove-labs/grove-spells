@@ -58,9 +58,18 @@ abstract contract SpellRunner is Test {
         address destinationOft;
     }
 
+    struct CapturedLog {
+        address   emitter;
+        bytes32[] topics;
+        bytes     data;
+    }
+
     mapping(ChainId => DomainData)   internal chainData;
     mapping(ChainId => LZOftPair[])  internal lzOftPairs;
     mapping(ChainId => uint256)      internal foreignActionsSetCountBefore;
+    mapping(ChainId => CapturedLog[]) internal executionLogs;
+
+    uint256 private captureCursor;
 
     ChainId[] internal allChains;
     string internal    id;
@@ -88,8 +97,6 @@ abstract contract SpellRunner is Test {
 
         string memory timestampString = isoToUnix(date);
         string memory urlBase         = "https://api.etherscan.io/v2/api?";
-        string memory apiKeyEnv       = "ETHERSCAN_API_KEY";
-        string memory apiKey          = vm.envString(apiKeyEnv);
 
         uint256 timestamp = vm.parseUint(timestampString);
 
@@ -105,24 +112,15 @@ abstract contract SpellRunner is Test {
             string memory url = string(
                 abi.encodePacked(
                     urlBase,
-                    "chainId=", chainId,
+                    "chainid=", chainId,
                     "&module=block",
                     "&action=getblocknobytime",
-                    "&timestamp=", timestampString,
-                    "&closest=after",
-                    "&apikey=", apiKey
+                    "&timestamp=", vm.toString(timestamp),
+                    "&closest=after"
                 )
             );
 
-            string[] memory curlCmd = new string[](8);
-            curlCmd[0] = "curl";
-            curlCmd[1] = "-s";
-            curlCmd[2] = "--request";
-            curlCmd[3] = "GET";
-            curlCmd[4] = "--url";
-            curlCmd[5] = url;
-            curlCmd[6] = "--header";
-            curlCmd[7] = "accept: application/json";
+            string[] memory curlCmd = _etherscanCurl(url);
 
             string memory response;
             bool statusOk;
@@ -251,6 +249,19 @@ abstract contract SpellRunner is Test {
     function _writeBlockCache(ChainId chainId, uint256 timestamp, uint256 blockNumber) private {
         vm.createDir(BLOCK_CACHE_DIR, true);
         vm.writeFile(_blockCachePath(chainId, timestamp), vm.toString(blockNumber));
+    }
+
+    function _etherscanCurl(string memory url) internal view returns (string[] memory cmd) {
+        require(vm.envExists("ETHERSCAN_API_KEY"), "SpellRunner/missing-etherscan-api-key");
+
+        cmd = new string[](3);
+        cmd[0] = "bash";
+        cmd[1] = "-c";
+        cmd[2] = string.concat(
+            "curl -s --request GET --header 'accept: application/json' --url '",
+            url,
+            "&apikey='\"$ETHERSCAN_API_KEY\""
+        );
     }
 
     function isoToUnix(string memory iso) internal returns (string memory) {
@@ -621,18 +632,22 @@ abstract contract SpellRunner is Test {
                 // execution (lastUpdated = executionTime) in the future of a delayed executor's
                 // fork, underflowing getCurrentRateLimit(); no-op for zero-delay executors.
                 vm.warp(executor.getActionsSetById(actionsSetId).executionTime);
+                _startCapture();
                 executor.execute(actionsSetId);
+                _endCapture(chainId);
                 chainData[chainId].spellExecuted = true;
             } else {
                 // We will simulate execution until the real spell is deployed in the mainnet spell
                 address payload = chainData[chainId].payload;
                 if (payload != address(0)) {
                     chainData[chainId].domain.selectFork();
+                    _startCapture();
                     vm.prank(address(executor));
                     executor.executeDelegateCall(
                         payload,
                         abi.encodeWithSignature('execute()')
                     );
+                    _endCapture(chainId);
                     chainData[chainId].spellExecuted = true;
                     console.log("simulating execution payload for network: ", chainId.toDomainString());
                 }
@@ -661,6 +676,8 @@ abstract contract SpellRunner is Test {
         bytes   memory code  = payloadAddress.code;
         bytes32 bytecodeHash = keccak256(code);
 
+        _startCapture();
+
         vm.prank(Ethereum.PAUSE_PROXY);
         IStarGuardLike(Ethereum.GROVE_STAR_GUARD).plot({
             addr_ : payloadAddress,
@@ -669,8 +686,72 @@ abstract contract SpellRunner is Test {
 
         address returnedPayloadAddress = IStarGuardLike(Ethereum.GROVE_STAR_GUARD).exec();
 
+        _endCapture(ChainIdUtils.Ethereum());
+
         require(payloadAddress == returnedPayloadAddress, "FAILED TO EXECUTE PAYLOAD");
         chainData[ChainIdUtils.Ethereum()].spellExecuted = true;
+    }
+
+    function executePreviousMainnetPayload(address payload, bytes32 codehash)
+        internal onChain(ChainIdUtils.Ethereum())
+    {
+        require(payload.codehash == codehash, "SpellRunner/previous-payload-codehash");
+
+        _startCapture();
+
+        vm.prank(Ethereum.PAUSE_PROXY);
+        IStarGuardLike(Ethereum.GROVE_STAR_GUARD).plot({
+            addr_ : payload,
+            tag_  : codehash
+        });
+
+        address executed = IStarGuardLike(Ethereum.GROVE_STAR_GUARD).exec();
+
+        _endCapture(ChainIdUtils.Ethereum());
+
+        require(executed == payload, "SpellRunner/previous-payload-not-executed");
+    }
+
+    function executePreviousForeignPayload(ChainId chainId, address payload, bytes32 codehash)
+        internal onChain(chainId)
+    {
+        require(chainId != ChainIdUtils.Ethereum(),   "SpellRunner/previous-payload-not-foreign");
+        require(payload.codehash == codehash,         "SpellRunner/previous-payload-codehash");
+
+        IExecutor executor = chainData[chainId].executor;
+
+        _startCapture();
+
+        vm.prank(address(executor));
+        executor.executeDelegateCall(payload, abi.encodeWithSignature("execute()"));
+
+        _endCapture(chainId);
+    }
+
+    function _startCapture() internal {
+        vm.pauseGasMetering();
+
+        captureCursor = RecordedLogs.getLogs().length;
+
+        vm.resumeGasMetering();
+    }
+
+    function _endCapture(ChainId chainId) internal {
+        vm.pauseGasMetering();
+
+        Vm.Log[] memory logs = RecordedLogs.getLogs();
+
+        for (uint256 i = captureCursor; i < logs.length; ++i) {
+            CapturedLog storage captured = executionLogs[chainId].push();
+
+            captured.emitter = logs[i].emitter;
+            captured.topics  = logs[i].topics;
+            captured.data    = logs[i].data;
+        }
+
+        captureCursor = logs.length;
+
+        vm.resumeGasMetering();
     }
 
     function _clearLogs() internal {
