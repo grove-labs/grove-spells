@@ -21,7 +21,10 @@ the highest-value finding is a mismatch between the description, the payload, an
   - **Archive PR**, title `<emoji> Archive <YYYYMMDD> Spell`: moves `src/proposals/<d>/` to
     `archive/<d>/` unchanged, bumps `lib/grove-address-registry` and `lib/spark-address-registry`
     with matching `foundry.lock` entries, and swaps hardcoded address literals in the harness for
-    registry constants. All of that is routine.
+    registry constants. All of that is routine. When the spell test declared a rate limit delta,
+    the archive PR also folds it into `src/test-harness/RateLimitRegistry.sol`: `added` entries
+    join the matching per-chain array, `removedKeys` leave their entries, and an entry left with
+    no keys is deleted. A delta left unfolded, or folded only partly, is a finding.
   - **Infra PR**: changes to `src/libraries/`, `src/test-harness/`, CI, or docs. Review as
     ordinary Solidity/Foundry code; this is where deeper analysis pays off.
 
@@ -59,8 +62,17 @@ the highest-value finding is a mismatch between the description, the payload, an
 9. **Previous-spell dependency.** If the new spell reads or edits state that the most recent
    archived spell creates, the test's `setUp()` must execute that spell (via an
    `_executePreviousSpell()` helper with an obsolescence guard) between `setupDomains(...)` and
-   `deployPayloads()`. Point it out when the dependency is visible and the helper is absent.
-10. **Dependency pins.** Any change to a `lib/` submodule needs a matching `foundry.lock` entry in
+   `deployPayloads()`. `_executePreviousSpell()` must run each payload through
+   `executePreviousMainnetPayload(payload, codehash)` or, for a foreign payload,
+   `executePreviousForeignPayload(chain, payload, codehash)`, with the codehash pinned from the
+   archived spell, so the rate limit gates see the events it emits. Point it out when the
+   dependency is visible and the helper is absent, or when the helper executes a payload directly.
+10. **Rate limit delta.** A payload that onboards a rate limit key, or sets one to a `maxAmount` of
+    zero, needs a matching `_almRateLimitDelta()` / `_pauRateLimitDelta()` override in the spell
+    test: new entries in `added`, offboarded keys in `removedKeys`. Value changes to keys that
+    stay live need none. A spell PR does not edit `RateLimitRegistry.sol` or anything else under
+    `src/test-harness/`.
+11. **Dependency pins.** Any change to a `lib/` submodule needs a matching `foundry.lock` entry in
     the same commit, pinned to a specific commit, and a row in the body's "Dependencies Updated"
     table when the spell itself introduces the dependency.
 
