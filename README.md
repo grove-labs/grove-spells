@@ -22,7 +22,7 @@ The latest spells can be found in the `src/proposals/` directory. Spells are org
    - `GroveEthereum_YYYYMMDD.t.sol` - Test file extending `GroveTestBase`
    - If your spell requires execution on foreign domains, create a separate spell contract for each domain's payload (e.g., `GroveAvalanche_YYYYMMDD.sol`, `GroveBase_YYYYMMDD.sol`). All tests, including cross-chain execution, should remain in the single mainnet test file.
 4. When creating a new spell contract, ensure it inherits from the appropriate base spell contract (such as `GrovePayloadEthereum` or a similar domain-specific payload) and make use of its helper functions as needed. This helps enforce correct cross-chain messaging, governance patterns, and available utilities.
-5. If the spell onboards or offboards any rate limit key, declare the change in the spell test by overriding `_almRateLimitDelta()` or `_pauRateLimitDelta()` (see [Rate Limit Gates](#-rate-limit-gates)). Spell PRs do not edit `src/test-harness/`.
+5. If the spell onboards or offboards any rate limit key, declare the change in the spell test by overriding `_almRateLimitDelta()` or `_pauRateLimitDelta()` (see [Rate Limit Gates](#-rate-limit-gates)). If it grants or revokes any role, declare that by overriding `_roleDelta()` (see [Role Gates](#-role-gates)). Spell PRs do not edit `src/test-harness/`.
 6. Reference spells in the `archive/` directory for examples of different onboarding patterns.
 
 
@@ -113,6 +113,30 @@ A spell test that executes the previous spell in `setUp()` (an `_executePrevious
 
 A key zeroed on chain outside a spell leaves its entry and goes into the registry's retired list with the block of the event that zeroed it. Forks before that block must still have the key live, and forks at or after it must not.
 
+### 🔐 Role Gates
+
+`src/test-harness/RoleRegistry.sol` lists every OpenZeppelin role member, as `(target, role, account)`, on the contracts that hold roles: per chain the ALM proxy, rate limits and controller, the legacy controllers, the executor on foreign chains, and on Ethereum the PAU proxy, rate limits, access controls and beacon, the JTRSY and BUIDL basins, and staked GROVE. `_roleTargets()` lists those contracts and `_roleMembers()` their members. `GroveTestBase` runs `test_<CHAIN>_RolesRegistered` against it, in every spell suite and in `GroveStateTests`, before and after the spell executes:
+
+- Every `RoleGranted` and `RoleRevoked` event of each target is replayed in block and log order up to the fork block, then the events the payloads emitted on that chain. A grant adds a member and a revoke removes it. The events of a previous spell run in `setUp()` through `executePreviousMainnetPayload` or `executePreviousForeignPayload` are replayed too, so the roles it changed already count before the new spell executes.
+- The live members and the registry must match in both directions. A live member missing from the registry fails with `roles-not-registered`, and a registered member that is no longer live fails with `registered-roles-not-live`. Each member is also checked with `hasRole`, so a gap in the replay fails on its own.
+- The admin of every registered role (`getRoleAdmin`) must equal `_expectedRoleAdmin(target, role)`, or the gate fails with `unexpected-role-admin`. The default is `DEFAULT_ADMIN_ROLE`; `RoleRegistry` returns `MANAGER_ADMIN_ROLE` for every basin role other than `DEFAULT_ADMIN_ROLE` and `MANAGER_ADMIN_ROLE` itself. A spell that calls `setRoleAdmin`, or adds a target whose roles have other admins, overrides `_expectedRoleAdmin` in its test.
+- Before execution, a target that has no registered member is not checked. That is how a spell adds a new role contract, such as a new controller, whose deployment roles exist before the spell runs.
+
+A spell that grants or revokes roles declares the change in its test, dispatching on `block.chainid`:
+
+```solidity
+function _roleDelta() internal view override returns (RoleRegistryDelta memory delta) {
+    if (block.chainid != 8453) return delta;
+
+    delta.granted = new RoleMember[](1);
+    delta.granted[0] = RoleMember("ALM_CONTROLLER RELAYER NEW_RELAYER", Base.ALM_CONTROLLER, RELAYER, NEW_RELAYER);
+}
+```
+
+A delta that revokes an unregistered member or grants a registered one fails the suite. A spell that adds a role contract also overrides `_roleTargets()` to return the registry's list plus the new address, and lists every member the new contract holds after execution in `granted`. A controller migration therefore shows up as CONTROLLER revoked from the old controller and granted to the new one on the proxy and rate limits, plus the new controller's own ADMIN, RELAYER and FREEZER members.
+
+A role granted or revoked outside a spell, for example the freezer calling `removeRelayer`, is updated in the registry's members and also added to `_roleChanges()` as a `RoleChange` with the block of its event. Forks before that block expect the member as it was before the change, and forks at or after it expect the registry as listed. An entry whose grant is missing from the registry, or whose revoke is still in it, fails the suite.
+
 ## 📦 Archive
 
 The `archive/` directory stores all historical spells that have been executed on-chain. Each archived spell includes:
@@ -123,5 +147,7 @@ The `archive/` directory stores all historical spells that have been executed on
 If the archived spell introduced any new addresses, the commit archiving the spell should also update the `grove-address-registry` submodule to include these new addresses.
 
 If the spell test declared a rate limit delta, the archive PR folds it into `src/test-harness/RateLimitRegistry.sol`: add the `added` entries to the matching `_almIntegrations<Chain>()` or `_pauIntegrationsEthereum()` array (and bump its length), and delete the `removedKeys` from their entries (deleting an entry left with no keys). When an `added` entry re-onboards a retired key, delete that key's retired entry too. The archived test keeps its override unchanged. Once `src/proposals/` is empty, `GroveStateTests` checks the fold against live chain state.
+
+If the spell test declared a role delta, the archive PR folds it into `src/test-harness/RoleRegistry.sol` the same way: add the `granted` members to the matching `_roleMembers<Chain>()` array, delete the `revoked` ones, add any new target to `_roleTargets<Chain>()`, and fix the array lengths.
 
 **Note:** Archived spells may not compile or run tests with the current codebase, as they may depend on older versions of helper libraries or test harnesses. If you need to run tests for a historical spell, check out the git commit from when that spell was in the `src/proposals/` directory.
