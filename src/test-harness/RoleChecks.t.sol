@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0
 pragma solidity ^0.8.0;
 
+import { Vm, VmSafe } from "forge-std/Vm.sol";
+
 import { AccessControl } from "openzeppelin-contracts/contracts/access/AccessControl.sol";
 
-import { RoleChecks, RoleMember } from "./CommonRoleTests.sol";
+import { ChainId, ChainIdUtils } from "src/libraries/helpers/ChainId.sol";
+
+import { RoleChecks, RoleMember, RoleTestHelpers } from "./CommonRoleTests.sol";
+import { EventReplay }                             from "./EventReplay.sol";
+import { SpellRunner }                             from "./SpellRunner.sol";
 
 contract AccessControlMock is AccessControl {
 
@@ -21,7 +27,7 @@ contract AccessControlMock is AccessControl {
 
 }
 
-contract RoleChecksTest is RoleChecks {
+contract RoleChecksTest is RoleChecks, SpellRunner {
 
     address constant ALICE = address(0xA11CE);
     address constant BOB   = address(0xB0B);
@@ -101,6 +107,36 @@ contract RoleChecksTest is RoleChecks {
         assertEq(registered.length, 2);
         assertEq(registered[0], address(target));
         assertEq(registered[1], address(other));
+    }
+
+    function test_preExecutionCheckCountsRoleGrantedByPreviousSpell() public {
+        AccessControlMock previous = new AccessControlMock();
+        ChainId           chain    = ChainIdUtils.Ethereum();
+
+        vm.recordLogs();
+        previous.grant(ROLE, ALICE);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        for (uint256 i; i < logs.length; ++i) {
+            CapturedLog storage captured = executionLogs[chain].push();
+
+            captured.emitter = logs[i].emitter;
+            captured.topics  = logs[i].topics;
+            captured.data    = logs[i].data;
+        }
+
+        RoleMember[] memory expected = new RoleMember[](1);
+        expected[0] = RoleMember("PREVIOUS RELAYER ALICE", address(previous), ROLE, ALICE);
+
+        RoleMember[] memory live = RoleTestHelpers.replay(
+            new RoleMember[](0),
+            address(previous),
+            EventReplay.merge(new VmSafe.EthGetLogs[](0), executionLogs[chain], address(previous), RoleTestHelpers.topics())
+        );
+
+        assertEq(live.length, 1);
+
+        this.checkRoles(expected, live);
     }
 
     function checkRoles(RoleMember[] memory expected, RoleMember[] memory live) external {

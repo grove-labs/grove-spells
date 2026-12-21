@@ -73,7 +73,7 @@ the highest-value finding is a mismatch between the description, the payload, an
    `deployPayloads()`. `_executePreviousSpell()` must run each payload through
    `executePreviousMainnetPayload(payload, codehash)` or, for a foreign payload,
    `executePreviousForeignPayload(chain, payload, codehash)`, with the codehash pinned from the
-   archived spell, so the rate limit gates see the events it emits. Point it out when the
+   archived spell, so the rate limit and role gates see the events it emits. Point it out when the
    dependency is visible and the helper is absent, or when the helper executes a payload directly.
 10. **Rate limit delta.** A payload that onboards a rate limit key, or sets one to a `maxAmount` of
     zero, needs a matching `_almRateLimitDelta()` / `_pauRateLimitDelta()` override in the spell
